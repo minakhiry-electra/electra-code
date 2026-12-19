@@ -29,6 +29,11 @@ import zipfile
 
 VERSION_URL = ('https://raw.githubusercontent.com/minakhiry-electra/'
                'electra-code/main/version.json')
+# The same file, read out of git rather than off the raw edge cache. That cache
+# ignores timestamped URLs and no-cache headers and can serve the previous
+# version for minutes after a push, which reads as a broken update.
+API_URL = ('https://api.github.com/repos/minakhiry-electra/electra-code/'
+           'contents/version.json?ref=main')
 PROJECT_URL = 'https://github.com/minakhiry-electra/electra-code'
 TIMEOUT = 20
 SKIP_TOP = ('data', '.git', '__pycache__', '.venv', 'venv', 'node_modules')
@@ -60,26 +65,52 @@ def fresh_url(url, stamp=None):
     return url + ('&' if '?' in url else '?') + 't=%d' % stamp
 
 
-def check(current, url=VERSION_URL, timeout=TIMEOUT, fresh=False):
+def sources(url, fresh, api_url=API_URL):
+    """Where to look, in order. A live check asks git first, then the raw URL.
+
+    The API answer comes out of the repository itself, so it cannot be a copy
+    left over from a push a minute ago; the raw URL stays as the fallback for
+    the day the API is rate limited or unreachable.
+    """
+    plan = []
+    if fresh and api_url and url == VERSION_URL:
+        plan.append((api_url, {
+            'Accept': 'application/vnd.github.raw',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'Cache-Control': 'no-cache',
+            'User-Agent': 'ElectraCode-updater'}))
+    plan.append((fresh_url(url) if fresh else url, {
+        'Cache-Control': 'no-cache', 'Pragma': 'no-cache',
+        'User-Agent': 'ElectraCode-updater'}))
+    return plan
+
+
+def check(current, url=VERSION_URL, timeout=TIMEOUT, fresh=False,
+          api_url=API_URL, plan=None):
     """Read the version file. Never raises: an offline machine is not an error.
 
-    ``fresh`` skips every cache in the path: a timestamped URL and headers
-    that ask for no stored copy. The screen he refreshes uses it; the launch
-    check uses it too, so a reload never shows yesterday's answer.
+    ``fresh`` is what the screen he refreshes uses, and the launch check too,
+    so a reload never shows yesterday's answer.
     """
     result = {'checked': True, 'available': False, 'current': current,
               'version': current, 'zip': '', 'notes': '', 'error': '',
-              'checked_at': int(time.time() * 1000), 'fresh': bool(fresh)}
-    target = fresh_url(url) if fresh else url
-    try:
-        request = urllib.request.Request(target, headers={
-            'Cache-Control': 'no-cache', 'Pragma': 'no-cache',
-            'User-Agent': 'ElectraCode-updater'})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode('utf-8'))
-    except Exception as exc:
+              'checked_at': int(time.time() * 1000), 'fresh': bool(fresh),
+              'source': ''}
+    payload = None
+    trouble = None
+    for target, headers in (plan if plan is not None
+                            else sources(url, fresh, api_url)):
+        try:
+            request = urllib.request.Request(target, headers=headers)
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read().decode('utf-8'))
+            result['source'] = 'api' if 'api.github.com' in target else 'raw'
+            break
+        except Exception as exc:
+            trouble = exc
+    if payload is None:
         result['checked'] = False
-        result['error'] = '%s: %s' % (exc.__class__.__name__, exc)
+        result['error'] = '%s: %s' % (trouble.__class__.__name__, trouble)
         return result
     result['version'] = str(payload.get('version') or current)
     result['zip'] = str(payload.get('zip') or '')

@@ -7,6 +7,11 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.4
+
+- en: The live check now reads version.json out of the repository itself (the GitHub API) before the raw file. GitHub's raw file can keep handing back the previous version for minutes after a publish, even to a request carrying a fresh timestamp, so a screen that had just checked could look stale; the API answer cannot. If the API is unreachable or rate limited, the check falls back to the raw file.
+- ar: الفحص بقى بيقرا version.json من الريبو نفسه (عن طريق GitHub API) قبل الملف الخام. الملف الخام عند جيتهب ممكن يفضل يدي النسخة القديمة دقايق بعد النشر، حتى لو الطلب عليه توقيت جديد، فكان ممكن تشوف شاشة لسه فاحصة وتفتكرها قديمة؛ إجابة الـ API مش كده. ولو الـ API مش متاح أو وصل لحد الطلبات، بيرجع للملف الخام.
+
 ## 0.8.3
 
 - en: A new screen, «Open on your phone»: one switch that opens the app on your own Wi-Fi, so it opens on your phone with the library as it is. It shows the address to type and a QR code the phone camera can read, and the code is drawn inside the app, so it works with no internet.

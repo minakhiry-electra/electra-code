@@ -127,5 +127,42 @@ finally:
     httpd.server_close()
     shutil.rmtree(FOLDER2, ignore_errors=True)
 
+section('a live check asks git first, then the raw url')
+plan = update.sources(update.VERSION_URL, True)
+equal('two places, the api first', len(plan), 2)
+check('the api reads the file out of git',
+      'api.github.com' in plan[0][0] and 'contents/version.json' in plan[0][0])
+equal('and asks for the raw file, not a json wrapper',
+      plan[0][1].get('Accept'), 'application/vnd.github.raw')
+check('the raw url is the fallback', 'raw.githubusercontent.com' in plan[1][0])
+equal('a plain check does not use the api',
+      len(update.sources(update.VERSION_URL, False)), 1)
+
+FOLDER3 = tempfile.mkdtemp()
+with open(os.path.join(FOLDER3, 'version.json'), 'w') as handle:
+    handle.write('{"version": "7.7.7", "zip": "https://example.invalid/y.zip",'
+                 ' "notes": "from the fallback"}')
+handler3 = lambda *a, **k: Quiet(*a, directory=FOLDER3, **k)
+httpd3 = socketserver.TCPServer(('127.0.0.1', 0), handler3)
+thread3 = threading.Thread(target=httpd3.serve_forever)
+thread3.daemon = True
+thread3.start()
+good = 'http://127.0.0.1:%d/version.json' % httpd3.server_address[1]
+try:
+    fallback = update.check('0.8.4', plan=[('http://127.0.0.1:9/dead', {}),
+                                           (good, {})])
+    equal('a dead first source is not the end', fallback['checked'], True)
+    equal('the second source answers', fallback['version'], '7.7.7')
+    equal('and the notes come with it', fallback['notes'], 'from the fallback')
+    both_dead = update.check('0.8.4', timeout=1,
+                             plan=[('http://127.0.0.1:9/dead', {}),
+                                   ('http://127.0.0.1:9/also-dead', {})])
+    equal('when nothing answers it says so', both_dead['checked'], False)
+    check('and keeps the reason', both_dead['error'] != '')
+finally:
+    httpd3.shutdown()
+    httpd3.server_close()
+    shutil.rmtree(FOLDER3, ignore_errors=True)
+
 shutil.rmtree(root, ignore_errors=True)
 raise SystemExit(finish('test_update.py'))
