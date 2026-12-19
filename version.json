@@ -1,5 +1,5 @@
 {
-  "version": "0.8.7",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.7/ElectraCode-0.8.7.zip",
-  "notes": "ELECTRA CODE 0.8.7 - the library opens in WAL with a 30 second wait, one writer at a time, uploads commit in batches, and a second copy of the program refuses instead of fighting over the file.\nالمكتبة بقت تفتح بنظام WAL وبتستنى 30 ثانية، وكاتب واحد في المرة، والرفع بيكتب على دفعات، ونسخة تانية من البرنامج بترفض بدل ما تتخانق على الملف."
+  "version": "0.8.8",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.8/ElectraCode-0.8.8.zip",
+  "notes": "ELECTRA CODE 0.8.8 - many files at once in a queue, a real progress bar per file with its stage and counts, indexing off the request thread, per-file retry, and the queue survives a page refresh.\nعشر ملفات مرة واحدة في طابور، وشريط تقدم حقيقي لكل ملف بمرحلته وأرقامه، والفهرسة برة الطلب، وإعادة محاولة لكل ملف لوحده، والطابور بيفضل موجود لو حدّثت الصفحة."
 }
