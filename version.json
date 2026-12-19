@@ -1,0 +1,5 @@
+{
+  "version": "0.8.0",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.0/ElectraCode-0.8.0.zip",
+  "notes": "ELECTRA CODE 0.8.0 - the app now updates itself. It checks this file on launch and offers the update in the sidebar."
+}
