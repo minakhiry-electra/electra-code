@@ -1,5 +1,5 @@
 {
-  "version": "0.8.5",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.5/ElectraCode-0.8.5.zip",
-  "notes": "ELECTRA CODE 0.8.5 - the comparison aligns requirements by system and topic, with the difference and the gaps shown per row.\nالمقارنة بقت تصف البنود بالمجال والموضوع، والفرق والناقص باين في كل سطر."
+  "version": "0.8.6",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.6/ElectraCode-0.8.6.zip",
+  "notes": "ELECTRA CODE 0.8.6 - a one-sided row now says \"no matching indexed clause found\" and names the code, instead of claiming the other code is silent. Rows both codes fill say \"possible matches, verify scope and exceptions at the cited pages\".\nالسطر اللي من ناحية واحدة بقى مكتوب فيه \"مفيش بند مطابق في المكتبة\" وبيسمّي الكود، مش بيقول إن الكود التاني ساكت. والسطور اللي الكودين فيها بتقول \"مطابقة محتملة — راجع النطاق والاستثناءات في الصفحات المذكورة\"."
 }
