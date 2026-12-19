@@ -1,5 +1,5 @@
 {
-  "version": "0.8.1",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.1/ElectraCode-0.8.1.zip",
-  "notes": "ELECTRA CODE 0.8.1 - a what’s new screen inside the app: every version and what changed in it, offline, in both languages.\nشاشة التحديثات جوه البرنامج: كل نسخة واللي اتغير فيها، من غير نت، بالعربي والإنجليزي."
+  "version": "0.8.2",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.2/ElectraCode-0.8.2.zip",
+  "notes": "ELECTRA CODE 0.8.2 - opening the what’s new screen, or pressing Check again, asks the repository live; the newest release appears at the top with the update button.\nفتح شاشة التحديثات، أو دوس \"افحص تاني\"، بيسأل الريبو من جديد كل مرة، وآخر إصدار بيظهر فوق بزرار التحديث."
 }
