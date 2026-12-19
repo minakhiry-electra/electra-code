@@ -261,6 +261,27 @@ const STRINGS = {
   whatsNewSelfUpdate: ['The update button downloads, installs and restarts the app by itself. You never need a zip or a download page again.',
     'زرار التحديث بينزّل ويسطّب ويعيد تشغيل البرنامج لوحده. مش هتحتاج تنزّل zip ولا تفتح صفحة تحميل تاني.'],
   navPhone: ['Open on your phone', 'افتح على الموبايل'],
+  cmpLeadAligned: ['Every requirement in your library, lined up by system and topic: what both codes say, where they differ, and what one code covers and the other does not.',
+    'كل بند في مكتبتك، مصفوف بالمجال والموضوع: اللي بيقوله الكودين، وفين بيختلفوا، واللي كود بيغطيه والتاني لأ.'],
+  cmpNeedsTwo: ['A comparison needs two codes. Upload a second document and this screen fills itself.',
+    'المقارنة محتاجة كودين. ارفع مستند تاني والشاشة دي هتتعبى لوحدها.'],
+  cmpNeedsTwoBtn: ['Upload a code', 'ارفع كود'],
+  cmpCounts: ['requirements lined up', 'بند متصف'],
+  cmpCountDiffer: ['differ', 'مختلف'],
+  cmpCountGap: ['one-sided', 'من ناحية واحدة'],
+  cmpGapCell: ['This code says nothing here', 'الكود ده مبيقولش حاجة هنا'],
+  cmpDiffer: ['they differ', 'بيختلفوا'],
+  cmpSame: ['they agree', 'متفقين'],
+  cmpGap: ['one code only', 'كود واحد بس'],
+  cmpRequirement: ['Requirement', 'البند'],
+  cmpDifference: ['Difference', 'الفرق'],
+  cmpValues: ['values as written', 'القيم زي ما مكتوبة'],
+  cmpUnplacedTitle: ['Not compared', 'مش داخل المقارنة'],
+  cmpUnplacedHint: ['These clauses named no system in the taxonomy, so they are listed here instead of being paired with something that only looks similar.',
+    'البنود دي مش متصنفة تحت أي مجال، فبتتسجل هنا بدل ما تتقارن بحاجة شبهها بالشكل.'],
+  cmpClauses: ['clauses', 'بند'],
+  cmpNoRows: ['Nothing to line up yet: the clauses in the library did not fall into a shared requirement.',
+    'مفيش حاجة تتصف لسه: بنود المكتبة ماجتمعتش على بند مشترك.'],
   phoneTitle: ['Open on your phone', 'افتح على الموبايل'],
   phoneLead: ['The app runs on this computer, with your library on its disk. Turn this on and the same app opens on your phone, over your own Wi-Fi.',
     'البرنامج شغال على الجهاز ده، ومكتبتك على قرصه. لو فتحت ده، نفس البرنامج يفتح على موبايلك على نفس الواي فاي.'],
@@ -672,237 +693,307 @@ const CMP_MODES = [
   ['differences', 'differences'], ['pages', 'pages'],
 ];
 
+function docLabel(document) {
+  return [document.code_name || document.title, document.edition]
+    .filter(Boolean).join(' ');
+}
+
+function cmpStatusText(status) {
+  if (status === 'differ') return t('cmpDiffer');
+  if (status === 'gap') return t('cmpGap');
+  return t('cmpSame');
+}
+
+function cmpStatusClass(status) {
+  if (status === 'differ') return 'warn';
+  if (status === 'gap') return 'dim';
+  return 'teal';
+}
+
+function cmpCell(item) {
+  const block = el('div', 'cmp-block');
+  const top = el('div', 'req-top');
+  top.append(el('span', 'lvl ' + (LEVEL_CLASS[item.level] || 'lvl-statement'),
+    esc(levelText(item.level))));
+  top.append(el('span', 'req-no', esc(item.number || '')));
+  block.append(top);
+  if (item.title) block.append(el('div', 'doc-title', esc(item.title)));
+  block.append(el('div', 'snip', fmtClause(item.snippet)));
+  block.append(el('div', 'pg', esc(item.citation)));
+  if (item.topic) block.append(el('div', 'cmp-topic', esc(item.topic)));
+  if ((item.values || []).length) {
+    const row = el('div', 'cmp-nums');
+    item.values.slice(0, 6).forEach((value) => {
+      row.append(el('span', 'chip teal', esc(value.raw)));
+    });
+    block.append(row);
+  }
+  block.onclick = () => openClause(item);
+  return block;
+}
+
+function cmpRowHead(row) {
+  const head = el('div', 'cmp-row-head');
+  const arabic = state.lang === 'ar';
+  head.append(el('span', 'cmp-area',
+    esc(arabic ? (row.area_name_ar || row.area_name) : row.area_name)));
+  if (row.topic) head.append(el('span', 'cmp-sub', esc(row.topic)));
+  head.append(el('span', 'chip ' + cmpStatusClass(row.status),
+    esc(cmpStatusText(row.status))));
+  return head;
+}
+
 async function renderCompare(view) {
   view.append(el('h1', 'h1', t('compareTitle')));
-  view.append(el('p', 'sub', t('compareLead')));
-  if (!state.query) {
-    view.append(el('div', 'empty-state', t('compareEmpty')));
-    return;
-  }
+  view.append(el('p', 'sub', esc(t('cmpLeadAligned'))));
   const box = el('div', 'loading', t('comparing'));
   view.append(box);
   let result;
   try {
-    result = await api('/api/compare?q=' + encodeURIComponent(state.query));
+    result = await api('/api/align');
   } catch (error) {
     box.textContent = t('compareFailed') + error.message;
     return;
   }
   box.remove();
   state.compare = result;
-  if (!result.columns.length) {
-    view.append(el('div', 'empty-state', t('noDocsCompare')));
+
+  if (result.needs_two) {
+    const empty = el('div', 'empty-state');
+    empty.append(el('p', null, esc(t('cmpNeedsTwo'))));
+    const upload = el('button', 'primary', esc(t('cmpNeedsTwoBtn')));
+    upload.onclick = () => $('#modal').classList.remove('hidden');
+    empty.append(upload);
+    view.append(empty);
     return;
   }
 
+  const counts = result.counts || {};
   const bar = el('div', 'cmp-toolbar');
   CMP_MODES.forEach(([key, labelKey]) => {
-    const tab = el('button', 'tab' + (state.cmpMode === key ? ' on' : ''), t(labelKey));
+    const tab = el('button', 'tab' + (state.cmpMode === key ? ' on' : ''),
+      t(labelKey));
     tab.onclick = () => { state.cmpMode = key; render(); };
     bar.append(tab);
   });
   bar.append(el('div', 'cmp-spacer'));
-  const exportLink = el('a', 'ghost small', t('exportImage'));
-  exportLink.href = result.table_url;
-  exportLink.target = '_blank';
-  bar.append(exportLink);
-  const save = el('button', 'ghost small', t('saveComparison'));
-  save.onclick = async () => {
-    await saveItem({
-      kind: 'comparison', quote: result.question, title: result.question,
-      tags: result.columns.map((column) => column.document.id).join(','),
-    }, save);
-  };
-  bar.append(save);
+  const summary = el('span', 'cmp-counts');
+  summary.innerHTML = '<b>' + (counts.rows || 0) + '</b> ' +
+    esc(t('cmpCounts')) + ' · <b>' + (counts.differ || 0) + '</b> ' +
+    esc(t('cmpCountDiffer')) + ' · <b>' + (counts.gaps || 0) + '</b> ' +
+    esc(t('cmpCountGap'));
+  bar.append(summary);
   view.append(bar);
 
-  if (!result.found) {
-    view.append(el('div', 'empty-state', esc(result.message)));
-    return;
+  if (!(result.rows || []).length) {
+    view.append(el('div', 'empty-state', esc(t('cmpNoRows'))));
+  } else if (state.cmpMode === 'table') {
+    renderCompareTable(view, result);
+  } else if (state.cmpMode === 'differences') {
+    renderCompareDiff(view, result);
+  } else if (state.cmpMode === 'pages') {
+    renderComparePages(view, result);
+  } else {
+    renderCompareColumns(view, result);
   }
+  renderUnplaced(view, result);
+}
 
-  const chips = el('div', 'count-chips');
-  const addressed = el('span', 'chip');
-  addressed.textContent = result.addressed + ' / ' + result.columns.length +
-    ' ' + t('addressed');
-  chips.append(addressed);
-  if ((result.silent || []).length) {
-    const quiet = el('span', 'chip warn');
-    quiet.textContent = result.silent.length + ' ' + t('sayNothing');
-    chips.append(quiet);
-  }
-  view.append(chips);
-
-  if (state.cmpMode === 'table') return renderCompareTable(view, result);
-  if (state.cmpMode === 'differences') return renderCompareDiff(view, result);
-  if (state.cmpMode === 'pages') return renderComparePages(view, result);
-  return renderCompareColumns(view, result);
+function renderUnplaced(view, result) {
+  const groups = (result.unplaced || []).filter((group) => group.count);
+  if (!groups.length) return;
+  view.append(el('div', 'section-title', esc(t('cmpUnplacedTitle'))));
+  view.append(el('p', 'hint', esc(t('cmpUnplacedHint'))));
+  const list = el('div', 'cmp-unplaced');
+  groups.forEach((group) => {
+    const card = el('div', 'cl-item');
+    const head = el('div', 'cl-head');
+    head.append(el('span', 'cl-ver', esc(group.code)));
+    head.append(el('span', 'cl-badge', group.count + ' ' + t('cmpClauses')));
+    card.append(head);
+    group.samples.forEach((sample) => {
+      const line = el('div', 'cmp-unplaced-row');
+      line.append(el('span', 'req-no', esc(sample.number || '')));
+      line.append(el('span', 'snip', esc(sample.snippet)));
+      line.append(el('span', 'pg', esc(sample.citation)));
+      line.onclick = () => openClause({ clause_id: sample.clause_id,
+        page_id: sample.page_id, citation: sample.citation,
+        number: sample.number, snippet: sample.snippet });
+      card.append(line);
+    });
+    list.append(card);
+  });
+  view.append(list);
 }
 
 function renderCompareColumns(view, result) {
-  const grid = el('div', 'compare');
-  result.columns.forEach((column) => {
-    const col = el('div', 'col');
-    const head = el('header');
-    head.append(el('div', 't', esc(column.document.code_name || column.document.title)));
-    head.append(el('div', 'm',
-      [column.document.edition, column.document.publisher].filter(Boolean).join(' · ')));
-    col.append(head);
-    const body = el('div', 'body');
-    if (!column.found) {
-      body.append(el('div', 'empty', t('notFoundInDoc')));
-    } else {
-      column.requirements.forEach((item) => {
-        const block = el('div', 'cmp-block');
-        const top = el('div', 'req-top');
-        top.append(el('span', 'lvl ' + (LEVEL_CLASS[item.level] || 'lvl-statement'),
-          esc(levelText(item.level))));
-        top.append(el('span', 'req-no', esc(item.number || '')));
-        if (item.older_edition) top.append(el('span', 'chip warn', t('olderEdition')));
-        block.append(top);
-        if (item.title) block.append(el('div', 'doc-title', esc(item.title)));
-        block.append(el('div', 'snip', fmtClause(item.snippet)));
-        block.append(el('div', 'pg', esc(item.citation)));
-        const numbers = (item.snippet || '').match(
-          /(\d+(?:[.,]\d+)?)\s*(mm|cm|m|ft|in|kva|kw|kv|v|a|min|s|h|%|lux|db)(?![a-z])/gi) || [];
-        if (numbers.length) {
-          const row = el('div', 'cmp-nums');
-          numbers.slice(0, 6).forEach((value) => {
-            row.append(el('span', 'chip teal', esc(value.trim())));
-          });
-          block.append(row);
-        }
-        block.onclick = () => openClause(item);
-        body.append(block);
-      });
-    }
-    col.append(body);
-    grid.append(col);
+  result.rows.forEach((row) => {
+    const wrap = el('div', 'cmp-row');
+    wrap.append(cmpRowHead(row));
+    const grid = el('div', 'compare');
+    result.documents.forEach((document) => {
+      const col = el('div', 'col');
+      const head = el('header');
+      head.append(el('div', 't', esc(docLabel(document))));
+      col.append(head);
+      const body = el('div', 'body');
+      const items = row.cells[document.id] || [];
+      if (!items.length) {
+        body.append(el('div', 'empty', esc(t('cmpGapCell'))));
+      } else {
+        items.forEach((item) => body.append(cmpCell(item)));
+      }
+      col.append(body);
+      grid.append(col);
+    });
+    wrap.append(grid);
+    view.append(wrap);
   });
-  view.append(grid);
 }
 
 function renderCompareTable(view, result) {
   const table = el('table', 'cmp-table');
   const head = el('thead');
   const headRow = el('tr');
-  [t('docCol'), t('clauseCol'), t('saysCol'), t('numbersCol'), t('pageCol')]
-    .forEach((label) => headRow.append(el('th', '', label)));
+  headRow.append(el('th', '', esc(t('cmpRequirement'))));
+  result.documents.forEach((document) => {
+    headRow.append(el('th', '', esc(docLabel(document))));
+  });
+  headRow.append(el('th', '', esc(t('cmpDifference'))));
   head.append(headRow);
   table.append(head);
   const body = el('tbody');
-  result.columns.forEach((column) => {
-    const label = esc([column.document.code_name || column.document.title,
-      column.document.edition].filter(Boolean).join(' '));
-    if (!column.found) {
-      const row = el('tr', 'silent-row');
-      row.append(el('td', '', label));
-      row.append(el('td', '', '—'));
-      row.append(el('td', '', t('notFoundInDoc')));
-      row.append(el('td', '', '—'));
-      row.append(el('td', '', '—'));
-      body.append(row);
-      return;
-    }
-    column.requirements.forEach((item, index) => {
-      const row = el('tr');
-      row.append(el('td', '', index === 0 ? label : ''));
-      row.append(el('td', 'mono', esc(item.number || '')));
-      const text = el('td');
-      text.innerHTML = fmtClause(item.snippet);
-      row.append(text);
-      const numbers = el('td');
-      const found = (item.snippet || '').match(
-        /(\d+(?:[.,]\d+)?)\s*(mm|cm|m|ft|in|kva|kw|kv|v|a|min|s|h|%|lux|db)(?![a-z])/gi) || [];
-      found.slice(0, 5).forEach((value) => {
-        numbers.append(el('span', 'chip teal', esc(value.trim())));
-      });
-      if (!found.length) numbers.textContent = '—';
-      row.append(numbers);
-      row.append(el('td', 'mono', esc(item.printed_label || '')));
-      row.onclick = () => openClause(item);
-      body.append(row);
+  result.rows.forEach((row) => {
+    const line = el('tr', row.status === 'differ' ? 'diff-row' : '');
+    const label = el('td');
+    label.innerHTML = '<b>' + esc(state.lang === 'ar'
+      ? (row.area_name_ar || row.area_name) : row.area_name) + '</b>' +
+      (row.topic ? '<div class="cmp-sub">' + esc(row.topic) + '</div>' : '');
+    line.append(label);
+    result.documents.forEach((document) => {
+      const cell = el('td');
+      const items = row.cells[document.id] || [];
+      if (!items.length) {
+        cell.textContent = t('cmpGapCell');
+      } else {
+        items.forEach((item) => {
+          const piece = el('div', 'cmp-cell-line');
+          piece.innerHTML = '<span class="req-no">' + esc(item.number) +
+            '</span> ' + fmtClause(item.snippet);
+          piece.onclick = () => openClause(item);
+          cell.append(piece);
+          cell.append(el('div', 'pg', esc(item.citation)));
+        });
+      }
+      line.append(cell);
     });
+    const diff = el('td');
+    if (row.status === 'gap') {
+      diff.textContent = t('cmpGap');
+    } else if (!row.differences.length) {
+      diff.textContent = t('cmpSame');
+    } else {
+      row.differences.forEach((entry) => {
+        const piece = el('div', 'cmp-diff-line');
+        piece.textContent = entry.family + ': ' +
+          Object.keys(entry.values).map((id) => {
+            const document = result.documents.find(
+              (item) => String(item.id) === String(id)) || {};
+            return (document.code_name || '?') + ' ' +
+              entry.values[id].join(', ');
+          }).join('  ·  ');
+        diff.append(piece);
+      });
+    }
+    line.append(diff);
+    body.append(line);
   });
   table.append(body);
   view.append(table);
 }
 
 function renderCompareDiff(view, result) {
-  const rows = (result.value_rows || []).filter((row) => row.differs || row.missing);
-  view.append(el('div', 'section-title', t('disagreeTitle')));
+  const rows = result.rows.filter((row) => row.status !== 'same');
+  view.append(el('div', 'section-title', esc(t('disagreeTitle'))));
   if (!rows.length) {
-    view.append(el('div', 'empty-state', t('noDiff')));
-  } else {
-    view.append(el('p', 'hint', t('diffHint')));
-    const table = el('table', 'cmp-table');
-    const head = el('thead');
-    const headRow = el('tr');
-    headRow.append(el('th', '', t('unitCol')));
-    result.columns.forEach((column) => {
-      headRow.append(el('th', '',
-        esc([column.document.code_name || column.document.title,
-          column.document.edition].filter(Boolean).join(' '))));
-    });
-    head.append(headRow);
-    table.append(head);
-    const body = el('tbody');
-    rows.forEach((row) => {
-      const line = el('tr', row.differs ? 'diff-row' : '');
-      line.append(el('td', 'mono', esc(row.unit)));
-      row.cells.forEach((cell) => {
-        line.append(el('td', '', cell.values.length
-          ? esc(cell.values.join(', ')) + ' ' + esc(row.unit)
-          : '—'));
-      });
-      body.append(line);
-    });
-    table.append(body);
-    view.append(table);
+    view.append(el('div', 'empty-state', esc(t('noDiff'))));
+    return;
   }
-  if ((result.silent || []).length) {
-    view.append(el('div', 'section-title', t('silentTitle')));
-    const list = el('div', 'sys-strip');
-    result.silent.forEach((document) => {
-      const chip = el('span', 'sys-chip');
-      chip.innerHTML = '<b>' + esc(document.code_name || document.title) +
-        '</b><span>' + esc(document.edition || '—') + '</span>';
-      list.append(chip);
+  view.append(el('p', 'hint', esc(t('diffHint'))));
+  const table = el('table', 'cmp-table');
+  const head = el('thead');
+  const headRow = el('tr');
+  headRow.append(el('th', '', esc(t('cmpRequirement'))));
+  result.documents.forEach((document) => {
+    headRow.append(el('th', '', esc(docLabel(document))));
+  });
+  head.append(headRow);
+  table.append(head);
+  const body = el('tbody');
+  rows.forEach((row) => {
+    const line = el('tr', row.status === 'differ' ? 'diff-row' : '');
+    const label = el('td');
+    label.innerHTML = '<b>' + esc(state.lang === 'ar'
+      ? (row.area_name_ar || row.area_name) : row.area_name) + '</b>' +
+      (row.topic ? '<div class="cmp-sub">' + esc(row.topic) + '</div>' : '');
+    line.append(label);
+    result.documents.forEach((document) => {
+      const cell = el('td');
+      const items = row.cells[document.id] || [];
+      if (!items.length) {
+        cell.textContent = t('cmpGapCell');
+      } else {
+        const values = [];
+        items.forEach((item) => {
+          (item.values || []).forEach((value) => values.push(value.raw));
+          const ref = el('div', 'pg');
+          ref.textContent = item.number + ' · ' + item.citation;
+          ref.onclick = () => openClause(item);
+          cell.append(el('div', 'cmp-values', esc(values.join(' · '))));
+          cell.append(ref);
+        });
+      }
+      line.append(cell);
     });
-    view.append(list);
-    view.append(el('p', 'hint', t('silentHint')));
-  }
+    body.append(line);
+  });
+  table.append(body);
+  view.append(table);
 }
 
 function renderComparePages(view, result) {
-  const grid = el('div', 'compare');
-  result.columns.forEach((column) => {
-    const col = el('div', 'col');
-    const head = el('header');
-    head.append(el('div', 't', esc(column.document.code_name || column.document.title)));
-    head.append(el('div', 'm',
-      [column.document.edition, column.document.publisher].filter(Boolean).join(' · ')));
-    col.append(head);
-    const body = el('div', 'body');
-    if (!column.found) {
-      body.append(el('div', 'empty', t('notFoundInDoc')));
-    } else {
-      column.requirements.forEach((item) => {
-        body.append(el('div', 'pg mono', esc(item.citation)));
-        const thumb = el('div', 'thumb');
-        const image = el('img');
-        image.loading = 'lazy';
-        image.src = '/api/page/' + item.page_id + '/image' +
-          (item.clause_id ? '?clause=' + item.clause_id : '');
-        image.onclick = () => openClause(item);
-        thumb.append(image);
-        body.append(thumb);
-      });
-    }
-    col.append(body);
-    grid.append(col);
+  result.rows.forEach((row) => {
+    const wrap = el('div', 'cmp-row');
+    wrap.append(cmpRowHead(row));
+    const grid = el('div', 'compare');
+    result.documents.forEach((document) => {
+      const col = el('div', 'col');
+      const head = el('header');
+      head.append(el('div', 't', esc(docLabel(document))));
+      col.append(head);
+      const body = el('div', 'body');
+      const items = row.cells[document.id] || [];
+      if (!items.length) {
+        body.append(el('div', 'empty', esc(t('cmpGapCell'))));
+      } else {
+        items.forEach((item) => {
+          body.append(el('div', 'pg mono', esc(item.citation)));
+          const thumb = el('div', 'thumb');
+          const image = el('img');
+          image.loading = 'lazy';
+          image.src = '/api/page/' + item.page_id + '/image' +
+            (item.clause_id ? '?clause=' + item.clause_id : '');
+          image.onclick = () => openClause(item);
+          thumb.append(image);
+          body.append(thumb);
+        });
+      }
+      col.append(body);
+      grid.append(col);
+    });
+    wrap.append(grid);
+    view.append(wrap);
   });
-  view.append(grid);
 }
 
 /* ----------------------------------------------------------------- saved */

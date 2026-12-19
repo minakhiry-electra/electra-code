@@ -1,0 +1,371 @@
+# -*- coding: utf-8 -*-
+"""Lining two codes up requirement by requirement.
+
+The comparison an engineer wants is not "find the same word in both books". It
+is: here is the requirement, here is what each code says about it, here is
+where they part company, and here is what one of them covers and the other
+does not mention at all.
+
+So the alignment key is the taxonomy, not the words. Every clause is filed under
+the work area it names (``electra.systems``), and then under the finest thing
+the map has for that area: a subtopic where one matches. Two clauses from
+different codes meet in a row because they answer the same requirement, not
+because they happen to share a noun.
+
+Three rules keep it honest.
+
+* Nothing is invented. A row exists only when at least one clause is filed
+  under its key; a clause that names no area is reported as unplaced, never
+  pushed into a pairing.
+* A gap is a fact about the library: the key has clauses from one code and
+  none from the other. It is shown as a gap row, not left out.
+* Numbers are read as written, with their units, and never converted. The row
+  says which code states which value.
+"""
+
+import re
+
+from electra import assistant
+from electra import store
+from electra import systems
+from electra import taxonomy
+
+# words that carry no topic, so they must not decide one
+STOP = set(u"""a an the of to in on for and or by with without at as is are be
+shall must not no any all other from per than that this these those it its
+where when which who whom whose into over under between within each such
+same more most less least than then there their they them we our you your
+may can should would could will""".split())
+
+MAX_PER_SIDE = 2          # clauses shown per code per row
+MIN_TOPIC_SHARE = 0.40    # of the subtopic's own weight the text must cover
+
+# units that measure the same thing, with the factor that makes them
+# comparable. The value on screen is always the one the code printed; this is
+# only used to decide whether two codes actually disagree.
+FAMILIES = {
+    'length': {'mm': 0.001, 'cm': 0.01, 'm': 1.0, 'km': 1000.0,
+               'in': 0.0254, 'ft': 0.3048},
+    'time': {'s': 1.0, 'sec': 1.0, 'min': 60.0, 'h': 3600.0, 'hour': 3600.0},
+    'current': {'a': 1.0, 'ma': 0.001, 'ka': 1000.0},
+    'voltage': {'v': 1.0, 'kv': 1000.0},
+    'power': {'w': 1.0, 'kw': 1000.0, 'kva': 1000.0, 'va': 1.0,
+              'mva': 1000000.0},
+    'temperature': {'c': 1.0, '°c': 1.0, 'k': 1.0},
+    'percent': {'%': 1.0},
+    'angle': {'deg': 1.0, '°': 1.0},
+}
+
+
+def family_of(unit):
+    unit = (unit or u'').strip().lower()
+    for name, table in FAMILIES.items():
+        if unit in table:
+            return name, table[unit]
+    return unit or u'other', None
+MIN_TOPIC_HITS = 2        # words a subtopic must share with the text
+MIN_TOPIC_SHARE = 0.25    # and the share of its own words it must cover
+
+
+def words(text):
+    return [word for word in re.findall(r"[a-z0-9]+", (text or u'').lower())
+            if word not in STOP and len(word) > 2]
+
+
+def topic_for(text, area_key):
+    """The subtopic of this area the clause is about: (index, label) or None.
+
+    Words are weighted by how rare they are among this area's own subtopics: a
+    word that appears in one of ten subtopics says something, a word that
+    appears in six says nothing. A subtopic is only taken when the text covers
+    enough of its weight and shares at least one word that belongs to it alone.
+    A weaker match leaves the clause at area level, where the pairing is still
+    true and no finer claim is made.
+    """
+    area = taxonomy.by_key(area_key) or {}
+    subtopics = area.get('subtopics') or []
+    present = set(words(text))
+    if not subtopics or not present:
+        return None
+    split = [words(label) for label in subtopics]
+    seen = {}
+    for keys in split:
+        for word in set(keys):
+            seen[word] = seen.get(word, 0) + 1
+    weight = lambda word: 1.0 / float(seen.get(word, 1))
+    best = None
+    for index, keys in enumerate(split):
+        if not keys:
+            continue
+        total = sum(weight(word) for word in keys)
+        hit = [word for word in keys if word in present]
+        if not hit:
+            continue
+        share = sum(weight(word) for word in hit) / total
+        if share < MIN_TOPIC_SHARE:
+            continue
+        if not any(seen.get(word) == 1 for word in hit):
+            continue
+        if best is None or share > best[0]:
+            best = (share, index, subtopics[index])
+    if best is None:
+        return None
+    return best[1], best[2]
+
+
+def _level_rank(level):
+    return {1: 0, 2: 1, 3: 2, 4: 3}.get(level, 0)
+
+
+def _item(row, saved):
+    snippet = row.get('body') or row.get('page_text') or u''
+    snippet = re.sub(r'\s+', u' ', snippet).strip()
+    short = snippet[:400] + (u' …' if len(snippet) > 400 else u'')
+    citation = search_citation(row)
+    return {
+        'clause_id': row['clause_id'],
+        'document_id': row['document_id'],
+        'number': row.get('number') or u'',
+        'title': row.get('title') or u'',
+        'kind': row.get('kind') or u'clause',
+        'level': _level_rank(row.get('level')),
+        'snippet': short,
+        'full': snippet,
+        'citation': citation,
+        'page_id': row.get('page_id'),
+        'pdf_index': row.get('pdf_index'),
+        'printed_label': row.get('printed_label') or u'',
+        'values': assistant.extract_values(snippet),
+        'saved': row['clause_id'] in saved,
+    }
+
+
+def search_citation(row):
+    pieces = []
+    code = row.get('code_name') or row.get('document_title') or u''
+    edition = row.get('edition') or row.get('year') or u''
+    if code:
+        pieces.append((code + u' ' + edition).strip())
+    if row.get('number'):
+        prefix = {'table': u'Table', 'figure': u'Figure'}.get(
+            row.get('kind'), u'Clause')
+        pieces.append(u'%s %s' % (prefix, row['number']))
+    if row.get('printed_label'):
+        pieces.append(u'printed page %s' % row['printed_label'])
+    if row.get('pdf_index') is not None:
+        pieces.append(u'PDF page %d' % (int(row['pdf_index']) + 1))
+    return u', '.join(pieces)
+
+
+def clauses(connection):
+    """Every clause with the page it sits on and the document it belongs to."""
+    rows = connection.execute(
+        "SELECT c.id AS clause_id, c.document_id, c.number, c.title, c.kind,"
+        " c.level, c.body, c.systems, c.page_id, p.pdf_index, p.printed_label,"
+        " p.text AS page_text, d.code_name, d.title AS document_title,"
+        " d.edition, d.year, d.publisher"
+        " FROM clauses c JOIN pages p ON p.id = c.page_id"
+        " JOIN documents d ON d.id = c.document_id"
+        " ORDER BY c.document_id, c.id").fetchall()
+    return [dict(row) for row in rows]
+
+
+def build(connection, per_side=MAX_PER_SIDE):
+    """The aligned comparison of every code in the library.
+
+    The row key is the work area, because that is the part of the map a clause
+    is filed under and it is stable across books. Inside an area the subtopic
+    is used as a finer key, but only when it separates the documents the same
+    way on both sides: if one code's clause lands on a subtopic and the other's
+    lands nowhere, splitting the area would invent a gap that is not there, so
+    the area stays one row and the subtopics are shown as labels.
+    """
+    documents = [dict(row) for row in store.list_documents(connection)]
+    saved = store.saved_ids(connection)
+    rows = clauses(connection)
+
+    placed = 0
+    headings = 0
+    unplaced = {}
+    by_area = {}
+    for row in rows:
+        if (row.get('kind') or u'clause') == 'heading':
+            headings += 1
+            continue
+        areas = systems.split(row.get('systems') or u'')
+        if not areas:
+            areas = systems.classify(row.get('title') or u'',
+                                     row.get('body') or u'')
+        if not areas:
+            unplaced.setdefault(row['document_id'], []).append(row)
+            continue
+        placed += 1
+        area_key = areas[0]
+        text = u' '.join([row.get('title') or u'', row.get('body') or u''])
+        topic = topic_for(text, area_key)
+        topic_index = topic[0] if topic else -1
+        topic_label = topic[1] if topic else u''
+        by_area.setdefault(area_key, {}).setdefault(topic_index, []).append(
+            (row, topic_label))
+
+    doc_ids = [document['id'] for document in documents]
+    out_rows = []
+    if len(documents) < 2:
+        by_area = {}          # one code is not a comparison
+    for area_key, groups in by_area.items():
+        groups = {index: members for index, members in groups.items() if members}
+        splits = len(groups) > 1 and all(
+            len(set(row['document_id'] for row, _label in members)) > 1
+            for members in groups.values())
+        if splits:
+            for topic_index, members in groups.items():
+                out_rows.append(_row(area_key, topic_index, members, doc_ids,
+                                     per_side, saved))
+        else:
+            flat = [pair for members in groups.values() for pair in members]
+            out_rows.append(_row(area_key, -1, flat, doc_ids, per_side, saved))
+
+    out_rows.sort(key=lambda row: (
+        0 if row['status'] == 'differ' else 1 if row['status'] == 'gap' else 2,
+        taxonomy.by_key(row['area']).get('number', 99)
+        if taxonomy.by_key(row['area']) else 99,
+        row['area'], row['topic']))
+
+    counts = {
+        'documents': len(documents),
+        'clauses': len(rows),
+        'headings': headings,
+        'placed': placed,
+        'unplaced': len(rows) - placed - headings,
+        'rows': len(out_rows),
+        'same': len([row for row in out_rows if row['status'] == 'same']),
+        'differ': len([row for row in out_rows if row['status'] == 'differ']),
+        'gaps': len([row for row in out_rows if row['status'] == 'gap']),
+    }
+
+    unplaced_report = []
+    for document_id, entries in unplaced.items():
+        document = next((item for item in documents
+                         if item['id'] == document_id), {})
+        samples = [{'number': entry.get('number') or u'',
+                    'title': entry.get('title') or u'',
+                    'snippet': re.sub(r'\s+', u' ',
+                                      entry.get('body') or u'')[:160],
+                    'citation': search_citation(entry),
+                    'clause_id': entry['clause_id'],
+                    'page_id': entry.get('page_id')}
+                   for entry in entries[:5]]
+        unplaced_report.append({'document_id': document_id,
+                                'code': document.get('code_name')
+                                or document.get('title') or u'',
+                                'count': len(entries),
+                                'samples': samples})
+
+    return {
+        'mode': 'aligned',
+        'documents': documents,
+        'rows': out_rows,
+        'counts': counts,
+        'unplaced': unplaced_report,
+        'needs_two': len(documents) < 2,
+    }
+
+
+def _row(area_key, topic_index, members, doc_ids, per_side, saved):
+    """One aligned requirement, built from the clauses filed under it."""
+    by_doc = {}
+    for row, topic_label in members:
+        by_doc.setdefault(row['document_id'], []).append((row, topic_label))
+    topic_label = u''
+    for _row_, label in members:
+        if label:
+            topic_label = label
+            break
+    cells = {}
+    present = []
+    for document_id, entries in by_doc.items():
+        entries.sort(key=lambda pair: (
+            pair[0].get('kind') == 'heading',
+            -_level_rank(pair[0].get('level')),
+            -len(pair[0].get('body') or u'')))
+        chosen = []
+        for row, label in entries[:per_side]:
+            item = _item(row, saved)
+            item['topic'] = label
+            chosen.append(item)
+        cells[document_id] = chosen
+        present.append(document_id)
+    missing = [document_id for document_id in doc_ids
+               if document_id not in by_doc]
+    differences = _differences(cells, present, doc_ids)
+    if missing:
+        status = 'gap'
+    elif differences:
+        status = 'differ'
+    else:
+        status = 'same'
+    return {
+        'key': u'%s#%d' % (area_key, topic_index),
+        'area': area_key,
+        'area_name': taxonomy.name_for(area_key),
+        'area_name_ar': taxonomy.arabic_for(area_key),
+        'topic': topic_label,
+        'status': status,
+        'cells': cells,
+        'missing': missing,
+        'differences': differences,
+        'clause_count': len(members),
+    }
+
+
+def _differences(cells, present, doc_ids):
+    """Which code states which value, when they do not agree.
+
+    Two codes can state the same requirement in different units - 900 mm in one
+    and 1.0 m in the other - and that is not a disagreement. So the comparison
+    is made inside a family of units, on the comparable value, while what the
+    row shows stays exactly as each code printed it.
+    """
+    by_family = {}
+    for document_id, items in cells.items():
+        for item in items:
+            for entry in item['values']:
+                family, factor = family_of(entry['unit'])
+                slot = by_family.setdefault(family, {})
+                per_document = slot.setdefault(document_id, [])
+                written = entry['raw']
+                if written not in [seen['raw'] for seen in per_document]:
+                    per_document.append({'raw': written,
+                                         'value': entry['value'],
+                                         'unit': entry['unit'],
+                                         'comparable': (None if factor is None
+                                                        else round(float(
+                                                            entry['value']) *
+                                                            factor, 6))})
+    found = []
+    for family, per_document in by_family.items():
+        filled = [document_id for document_id in doc_ids
+                  if per_document.get(document_id)]
+        if len(filled) < 2:
+            continue
+        shapes = set()
+        for document_id in filled:
+            numbers = sorted(entry['comparable']
+                             for entry in per_document[document_id]
+                             if entry['comparable'] is not None)
+            shapes.add(tuple(numbers) if numbers else
+                       tuple(entry['raw'] for entry
+                             in per_document[document_id]))
+        if len(shapes) < 2:
+            continue
+        found.append({
+            'family': family,
+            'units': sorted(set(entry['unit'] for document_id in filled
+                                for entry in per_document[document_id])),
+            'values': {str(document_id): [entry['raw'] for entry
+                                          in per_document[document_id]]
+                       for document_id in filled},
+            'documents': filled,
+        })
+    found.sort(key=lambda entry: entry['family'])
+    return found

@@ -7,6 +7,17 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.5
+
+- en: The comparison is now an alignment, not a search. Every clause is filed under its work area and, where the map supports it, its subtopic; two codes meet in a row because they answer the same requirement, not because they share a word.
+- ar: المقارنة بقت صفّ حقيقي مش بحث. كل بند بيتصنف تحت مجاله، وتحت موضوعه لو الخريطة تدعم ده؛ والكودين بيتقابلوا في سطر واحد لأنهم بيجاوبوا على نفس الطلب، مش لأن في كلمة مشتركة.
+- en: Each row says what both codes require with its own citation and page, where they differ with the value and the unit each code states, and what one code covers and the other does not, as a gap row rather than an omission.
+- ar: كل سطر بيقول اللي بيقوله الكودين، كل واحد بمرجعه وصفحته، وفين بيختلفوا بالقيمة والوحدة اللي كل كود قالها، واللي كود بيغطيه والتاني لأ — كسطر ناقص باين، مش سكوت.
+- en: Values are compared inside their unit family, so 900 mm against 1.0 m is a real difference and both are shown as the codes wrote them. A clause that names no area is listed as not compared instead of being paired with something that only looks similar.
+- ar: القيم بتتقارن جوه عيلة الوحدة، فـ 900 مم قصاد 1.0 م فرق حقيقي والاتنين بيتعرضوا زي ما الكود كتبهم. وأي بند مش متصنف بيتسجل "مش داخل المقارنة" بدل ما يتقارن بحاجة شبهه بالشكل.
+- en: With fewer than two codes the screen says a comparison needs a second code and offers the upload, instead of showing an empty table.
+- ar: لو في كود واحد بس، الشاشة بتقول إن المقارنة محتاجة كود تاني وبتديك الرفع، بدل ما تعرض جدول فاضي.
+
 ## 0.8.4
 
 - en: The live check now reads version.json out of the repository itself (the GitHub API) before the raw file. GitHub's raw file can keep handing back the previous version for minutes after a publish, even to a request carrying a fresh timestamp, so a screen that had just checked could look stale; the API answer cannot. If the API is unreachable or rate limited, the check falls back to the raw file.

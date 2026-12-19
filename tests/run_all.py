@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILES = ['test_ingest.py', 'test_search.py', 'test_systems.py', 'test_assistant.py', 'test_update.py', 'test_changelog.py', 'test_lan.py', 'test_api.py', 'test_phase2.py']
+FILES = ['test_ingest.py', 'test_search.py', 'test_systems.py', 'test_assistant.py', 'test_update.py', 'test_changelog.py', 'test_lan.py', 'test_align.py', 'test_api.py', 'test_phase2.py']
 
 
 def main():

@@ -14,6 +14,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from electra import align
 from electra import assistant
 from electra import ingest
 from electra import lan
@@ -246,6 +247,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == '/api/update':
                 self.api_update(query)
+                return
+            if route == '/api/align':
+                self.api_align()
                 return
             if route == '/api/changelog':
                 self.api_changelog()
@@ -635,6 +639,15 @@ class Handler(BaseHTTPRequestHandler):
             self.fail('no image for that saved item', 404)
             return
         self.send_file(row['image_path'], 'image/png')
+
+    def api_align(self):
+        """Two codes, requirement by requirement, out of the taxonomy."""
+        connection = self.app.connection()
+        try:
+            payload = align.build(connection)
+        finally:
+            connection.close()
+        self.send_json(payload)
 
     def api_lan(self):
         """Is the phone door open, and on which addresses?"""
