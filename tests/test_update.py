@@ -5,6 +5,7 @@ import io
 import os
 import shutil
 import tempfile
+import time
 import zipfile
 
 import harness
@@ -71,6 +72,60 @@ try:
     check('a non-zip payload raises', False)
 except Exception:
     check('a non-zip payload raises', True)
+
+section('a live check that no cache can answer')
+equal('the timestamp goes on as a query',
+      update.fresh_url('https://x/version.json', 123),
+      'https://x/version.json?t=123')
+equal('an existing query is kept',
+      update.fresh_url('https://x/version.json?a=1', 123),
+      'https://x/version.json?a=1&t=123')
+first_stamp = update.fresh_url('https://x/version.json')
+time.sleep(0.003)
+check('each call gets its own stamp, so no cache matches twice',
+      update.fresh_url('https://x/version.json') != first_stamp)
+
+seen = []
+FOLDER2 = tempfile.mkdtemp()
+with open(os.path.join(FOLDER2, 'version.json'), 'w') as handle:
+    handle.write('{"version": "9.9.9", "zip": "https://example.invalid/x.zip",'
+                 ' "notes": "a pretend build"}')
+import http.server
+import socketserver
+import threading
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        seen.append(self.path)
+        return http.server.SimpleHTTPRequestHandler.do_GET(self)
+
+
+handler = lambda *a, **k: Quiet(*a, directory=FOLDER2, **k)
+httpd = socketserver.TCPServer(('127.0.0.1', 0), handler)
+thread = threading.Thread(target=httpd.serve_forever)
+thread.daemon = True
+thread.start()
+port = httpd.server_address[1]
+try:
+    live = update.check('0.8.2', url='http://127.0.0.1:%d/version.json' % port,
+                        fresh=True)
+    equal('the live check reads the file', live['checked'], True)
+    equal('and sees the newer version', live['version'], '9.9.9')
+    equal('and marks it available', live['available'], True)
+    equal('and keeps the notes', live['notes'], 'a pretend build')
+    check('and says when it ran', isinstance(live.get('checked_at'), int) and
+          live['checked_at'] > 0)
+    check('the request carried a timestamp', bool(seen) and '?t=' in seen[-1])
+    equal('the plain check is not stamped', update.check(
+        '0.8.2', url='http://127.0.0.1:%d/version.json' % port)['fresh'], False)
+finally:
+    httpd.shutdown()
+    httpd.server_close()
+    shutil.rmtree(FOLDER2, ignore_errors=True)
 
 shutil.rmtree(root, ignore_errors=True)
 raise SystemExit(finish('test_update.py'))

@@ -253,7 +253,13 @@ const STRINGS = {
     'ملف التحديثات مش موجود في النسخة دي.'],
   whatsNewNotes: ['What this update says', 'اللي بيقوله التحديث'],
   updateNow: ['Update to ', 'حدّث لـ '],
-  whatsNewReleases: ['Every release on GitHub', 'كل النسخ على جيتهب'],
+  whatsNewChecking: ['Checking the repository…', 'بيفحص الريبو…'],
+  whatsNewChecked: ['Checked at', 'آخر فحص'],
+  whatsNewCheckFailed: ['The check did not come through — the network may be down. What you see below is the copy that ships inside the app.',
+    'الفحص ماجاش — يمكن النت واقف. اللي تحت ده النسخة اللي جوه البرنامج.'],
+  whatsNewRecheck: ['Check again', 'افحص تاني'],
+  whatsNewSelfUpdate: ['The update button downloads, installs and restarts the app by itself. You never need a zip or a download page again.',
+    'زرار التحديث بينزّل ويسطّب ويعيد تشغيل البرنامج لوحده. مش هتحتاج تنزّل zip ولا تفتح صفحة تحميل تاني.'],
 };
 
 function t(key) {
@@ -1482,82 +1488,105 @@ if (isIos && !standalone) {
 }
 
 /* -------------------------------------------------------------- what's new */
+function clockText(ms) {
+  const when = new Date(ms || Date.now());
+  const pad = (n) => (n < 10 ? '0' + n : '' + n);
+  return pad(when.getHours()) + ':' + pad(when.getMinutes());
+}
+
+/* a live check: no cache anywhere in the path, so the answer is now */
+async function checkUpdateLive() {
+  try {
+    return await api('/api/update?fresh=1');
+  } catch (error) {
+    return { checked: false, available: false, current: '', version: '',
+      zip: '', notes: '', error: error.message || 'unreachable' };
+  }
+}
+
 async function renderWhatsNew(view) {
   view.append(el('h1', 'h1', esc(t('whatsNewTitle'))));
   view.append(el('p', 'sub', esc(t('whatsNewLead'))));
-  let data = { current: '', versions: [] };
-  try {
-    data = await api('/api/changelog');
-  } catch (error) {
-    data = { current: '', versions: [] };
-  }
-  if (!updateInfo) {
-    try { updateInfo = await api('/api/update'); } catch (error) { updateInfo = null; }
-  }
-  const running = data.current || (state.stats && state.stats.version) || '';
-  const available = (updateInfo && updateInfo.available) ? updateInfo.version : '';
-  const arabic = state.lang === 'ar';
-  const versions = data.versions || [];
-  if (!versions.length) {
-    view.append(el('div', 'empty-state', esc(t('whatsNewEmpty'))));
-    return;
-  }
+  const status = el('div', 'cl-status');
+  view.append(status);
+  view.append(el('p', 'cl-self', esc(t('whatsNewSelfUpdate'))));
   const list = el('div', 'changelog');
-  const known = versions.some((entry) => entry.version === available);
-  if (available && !known) {
-    // a newer version than this copy knows about: the notes come from the
-    // repository, so they are the only thing we can say about it
-    const card = el('div', 'cl-item current');
-    const head = el('div', 'cl-head');
-    head.append(el('span', 'cl-ver', esc(available)));
-    head.append(el('span', 'cl-badge available', esc(t('whatsNewAvailable'))));
-    card.append(head);
-    if (updateInfo && updateInfo.notes) {
-      card.append(el('p', 'cl-notes',
-        '<b>' + esc(t('whatsNewNotes')) + '</b>' + esc(updateInfo.notes)));
-    }
-    const actions = el('div', 'cl-actions');
-    const button = el('button', 'primary', esc(t('updateNow') + available));
-    button.onclick = () => applyUpdate(button);
-    actions.append(button);
-    card.append(actions);
-    list.append(card);
+  view.append(list);
+  await fillWhatsNew(status, list);
+}
+
+async function fillWhatsNew(status, list) {
+  status.innerHTML = '';
+  status.append(el('span', 'cl-check', esc(t('whatsNewChecking'))));
+  const both = await Promise.all([
+    api('/api/changelog').catch(() => ({ current: '', versions: [] })),
+    checkUpdateLive(),
+  ]);
+  const data = both[0];
+  const info = both[1];
+  if (info && info.checked) updateInfo = info;
+  status.innerHTML = '';
+  if (info && info.checked) {
+    const stamp = el('span', 'cl-check', esc(t('whatsNewChecked')));
+    stamp.append(el('span', 'cl-check-time', esc(clockText(info.checked_at))));
+    status.append(stamp);
+  } else {
+    status.append(el('span', 'cl-check failed', esc(t('whatsNewCheckFailed'))));
   }
-  versions.forEach((entry) => {
-    const card = el('div', 'cl-item' + (entry.version === running ? ' current' : ''));
+  const again = el('button', 'ghost small', esc(t('whatsNewRecheck')));
+  again.onclick = () => fillWhatsNew(status, list);
+  status.append(again);
+  renderChangelog(list, data, info);
+}
+
+function renderChangelog(list, data, info) {
+  list.innerHTML = '';
+  const arabic = state.lang === 'ar';
+  const running = (data && data.current) ||
+    (state.stats && state.stats.version) || '';
+  const live = !!(info && info.checked);
+  const available = (live && info.available) ? info.version : '';
+  const notes = (live && info.notes) ? info.notes : '';
+  const versions = (data && data.versions) || [];
+
+  const card = (version, items, isAvailable) => {
+    const box = el('div', 'cl-item' + (version === running ? ' current' : ''));
     const head = el('div', 'cl-head');
-    head.append(el('span', 'cl-ver', esc(entry.version)));
-    if (entry.version === running) {
+    head.append(el('span', 'cl-ver', esc(version)));
+    if (version === running) {
       head.append(el('span', 'cl-badge current', esc(t('whatsNewCurrent'))));
     }
-    if (available && entry.version === available) {
+    if (isAvailable) {
       head.append(el('span', 'cl-badge available', esc(t('whatsNewAvailable'))));
     }
-    card.append(head);
-    const items = el('ul', 'cl-list');
-    (entry.items || []).forEach((item) => {
+    box.append(head);
+    const ul = el('ul', 'cl-list');
+    (items || []).forEach((item) => {
       const text = arabic ? (item.ar || item.en) : (item.en || item.ar);
-      if (text) items.append(el('li', null, esc(text)));
+      if (text) ul.append(el('li', null, esc(text)));
     });
-    if (items.children.length) card.append(items);
-    if (available && entry.version === available) {
-      if (updateInfo && updateInfo.notes) {
-        card.append(el('p', 'cl-notes',
-          '<b>' + esc(t('whatsNewNotes')) + '</b>' + esc(updateInfo.notes)));
+    if (ul.children.length) box.append(ul);
+    if (isAvailable) {
+      if (notes) {
+        box.append(el('p', 'cl-notes',
+          '<b>' + esc(t('whatsNewNotes')) + '</b>' + esc(notes)));
       }
       const actions = el('div', 'cl-actions');
-      const button = el('button', 'primary', esc(t('updateNow') + available));
+      const button = el('button', 'primary', esc(t('updateNow') + version));
       button.onclick = () => applyUpdate(button);
       actions.append(button);
-      card.append(actions);
+      box.append(actions);
     }
-    list.append(card);
-  });
-  view.append(list);
-  const foot = el('p', 'cl-foot',
-    '<a href="https://github.com/minakhiry-electra/electra-code/releases" ' +
-    'target="_blank" rel="noopener">' + esc(t('whatsNewReleases')) + '</a>');
-  view.append(foot);
+    return box;
+  };
+
+  const known = versions.some((entry) => entry.version === available);
+  if (available && !known) list.append(card(available, [], true));
+  versions.forEach((entry) => list.append(
+    card(entry.version, entry.items, !!available && entry.version === available)));
+  if (!versions.length && !available) {
+    list.append(el('div', 'empty-state', esc(t('whatsNewEmpty'))));
+  }
 }
 
 /* ---------------------------------------------------------------- updates */
@@ -1576,7 +1605,8 @@ async function applyUpdate(button) {
       body: JSON.stringify({ restart: true }),
     });
     target.textContent = t('updateRestarting');
-    // the server restarts itself; wait for it to answer, then reload
+    // the server restarts itself; wait for it to answer, then come back on
+    // the new version, on this screen, with it marked as the one he is on
     let tries = 0;
     const wait = setInterval(async () => {
       tries += 1;
@@ -1584,10 +1614,13 @@ async function applyUpdate(button) {
         const stats = await api('/api/stats');
         if (stats && stats.version) {
           clearInterval(wait);
-          window.location.reload();
+          window.location.replace('/?view=whatsnew');
         }
       } catch (error) {
-        if (tries > 40) { clearInterval(wait); window.location.reload(); }
+        if (tries > 40) {
+          clearInterval(wait);
+          window.location.replace('/?view=whatsnew');
+        }
       }
     }, 700);
   } catch (error) {
@@ -1599,7 +1632,7 @@ async function applyUpdate(button) {
 
 async function checkForUpdate() {
   try {
-    const info = await api('/api/update');
+    const info = await api('/api/update?fresh=1');
     updateInfo = info;
     if (!info.available) return;
     const button = $('#update-chip');

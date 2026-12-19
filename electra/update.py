@@ -49,13 +49,32 @@ def is_newer(remote, current):
     return parse_version(remote) > parse_version(current)
 
 
-def check(current, url=VERSION_URL, timeout=TIMEOUT):
-    """Read the version file. Never raises: an offline machine is not an error."""
+def fresh_url(url, stamp=None):
+    """The version file with a timestamp on the end, so no cache can answer.
+
+    raw.githubusercontent holds a copy for minutes after a push, and a stale
+    answer reads as a broken update, so a live check asks for a URL it has
+    never seen before.
+    """
+    stamp = int(time.time() * 1000) if stamp is None else stamp
+    return url + ('&' if '?' in url else '?') + 't=%d' % stamp
+
+
+def check(current, url=VERSION_URL, timeout=TIMEOUT, fresh=False):
+    """Read the version file. Never raises: an offline machine is not an error.
+
+    ``fresh`` skips every cache in the path: a timestamped URL and headers
+    that ask for no stored copy. The screen he refreshes uses it; the launch
+    check uses it too, so a reload never shows yesterday's answer.
+    """
     result = {'checked': True, 'available': False, 'current': current,
-              'version': current, 'zip': '', 'notes': '', 'error': ''}
+              'version': current, 'zip': '', 'notes': '', 'error': '',
+              'checked_at': int(time.time() * 1000), 'fresh': bool(fresh)}
+    target = fresh_url(url) if fresh else url
     try:
-        request = urllib.request.Request(url, headers={'Cache-Control':
-                                                       'no-cache'})
+        request = urllib.request.Request(target, headers={
+            'Cache-Control': 'no-cache', 'Pragma': 'no-cache',
+            'User-Agent': 'ElectraCode-updater'})
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode('utf-8'))
     except Exception as exc:

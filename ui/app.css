@@ -446,9 +446,11 @@ html[dir="rtl"] .q-chip::before{content:"✦ "}
   border:1px solid #23415f;font-size:12.5px;line-height:1.7;color:#CBD8EA;white-space:pre-line}
 .cl-notes b{display:block;color:#8FA3BF;font-weight:600;margin-bottom:3px}
 .cl-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}
-.cl-foot{margin-top:14px;font-size:12px;color:var(--dim)}
-.cl-foot a{color:var(--blue);text-decoration:none}
-.cl-foot a:hover{text-decoration:underline}
+.cl-status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 4px}
+.cl-check{font-size:12.5px;color:var(--dim)}
+.cl-check-time{margin-inline-start:7px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.cl-check.failed{color:#FCD34D;font-family:inherit;font-size:12.5px;max-width:640px;line-height:1.6}
+.cl-self{margin:0 0 14px;font-size:12px;color:var(--dim);max-width:640px;line-height:1.6}
 html[dir="rtl"] .cl-ver{letter-spacing:0}
 html[dir="rtl"] .cl-list{padding-inline-start:20px}
 @media (max-width:760px){

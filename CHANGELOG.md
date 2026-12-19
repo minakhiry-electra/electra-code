@@ -7,6 +7,15 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.2
+
+- en: Opening this screen, or pressing its "Check again" button, now asks the repository live every time, with a timestamped request that no cache can answer. The newest release appears at the top with its notes and the update button, without restarting the app.
+- ar: فتح الشاشة دي، أو دوس "افحص تاني"، بقى بيسأل الريبو من جديد كل مرة، بطلب عليه توقيت محدش يقدر يرد عليه من الكاش. وآخر إصدار بيظهر فوق بلاحظاته وزرار التحديث، من غير ما تقفل البرنامج وتفتحه.
+- en: A small line under the header says when the check ran, so a stale screen cannot pass for a live one. If the check fails, the screen still opens from the file inside the app, says the check did not come through, and offers a retry.
+- ar: سطر صغير تحت العنوان بيقول آخر فحص كان الساعة كام، فمستحيل تشوف شاشة قديمة وتفتكرها جديدة. ولو الفحص ماجاش، الشاشة بتفتح من الملف اللي جوه البرنامج، وتقول إن الفحص ماجاش، وتديك زرار تحاول تاني.
+- en: The update button downloads, installs and restarts by itself, and the app comes back on the new version with this screen open. No zip to download and no download page to open, ever again.
+- ar: زرار التحديث بينزّل ويسطّب ويعيد التشغيل لوحده، والبرنامج بيرجع على النسخة الجديدة والشاشة دي مفتوحة. مفيش zip تنزّله ولا صفحة تحميل تفتحها تاني.
+
 ## 0.8.1
 
 - en: A "What's new" screen inside the app: every version and what changed in it, readable offline, in both languages, with the version you are running marked.

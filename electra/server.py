@@ -243,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.api_insights()
                 return
             if route == '/api/update':
-                self.api_update()
+                self.api_update(query)
                 return
             if route == '/api/changelog':
                 self.api_changelog()
@@ -630,14 +630,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({'current': __version__,
                         'versions': read_changelog()})
 
-    def api_update(self):
-        """Is there a newer release? Cached, so a busy day is one request."""
+    def api_update(self, query=None):
+        """Is there a newer release?
+
+        Cached for half an hour, so a busy day is one request; ``?fresh=1``
+        is the screen he refreshes, and it always asks the repository.
+        """
+        fresh = bool(query and query.get('fresh'))
         now = time.time()
         cached = getattr(Handler, '_update_cache', None)
-        if cached and now - cached[0] < 1800:
+        if not fresh and cached and now - cached[0] < 1800:
             self.send_json(cached[1])
             return
-        result = update.check(__version__)
+        result = update.check(__version__, fresh=fresh)
         Handler._update_cache = (now, result)
         self.send_json(result)
 
