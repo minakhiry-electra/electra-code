@@ -1,5 +1,5 @@
 {
-  "version": "0.8.4",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.4/ElectraCode-0.8.4.zip",
-  "notes": "ELECTRA CODE 0.8.4 - the update check reads version.json out of the repository itself, so a fresh screen is never a stale answer.\nالفحص بقى يقرا version.json من الريبو نفسه، فمفيش شاشة جديدة بتديك إجابة قديمة."
+  "version": "0.8.5",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.5/ElectraCode-0.8.5.zip",
+  "notes": "ELECTRA CODE 0.8.5 - the comparison aligns requirements by system and topic, with the difference and the gaps shown per row.\nالمقارنة بقت تصف البنود بالمجال والموضوع، والفرق والناقص باين في كل سطر."
 }
