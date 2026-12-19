@@ -32,6 +32,48 @@ UI = os.path.join(os.path.dirname(HERE), 'ui')
 
 MAX_UPLOAD = 400 * 1024 * 1024
 
+CHANGELOG = os.path.join(PROGRAM_ROOT, 'CHANGELOG.md')
+
+
+def read_changelog(path=CHANGELOG):
+    """CHANGELOG.md -> a list of versions, newest first, both languages.
+
+    The file ships inside the program folder, so the screen that reads it
+    works with no network. The shape it expects is one "## version" heading
+    per release, an optional Arabic label after a bar, and bullets written
+    "- en: ..." / "- ar: ...".
+    """
+    versions = []
+    try:
+        with open(path, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+    except Exception:
+        return versions
+    current = None
+    for raw in lines:
+        line = raw.strip()
+        if line.startswith('## '):
+            title = line[3:].strip()
+            label_en, _, label_ar = title.partition('|')
+            current = {'version': label_en.strip(),
+                       'label_ar': label_ar.strip(),
+                       'items': []}
+            versions.append(current)
+            continue
+        if current is None or not line.startswith('- '):
+            continue
+        body = line[2:].strip()
+        prefix = body[:3].lower()
+        if prefix == 'en:':
+            current['items'].append({'en': body[3:].strip(), 'ar': ''})
+        elif prefix == 'ar:':
+            text = body[3:].strip()
+            if current['items'] and not current['items'][-1]['ar']:
+                current['items'][-1]['ar'] = text
+            else:
+                current['items'].append({'en': '', 'ar': text})
+    return versions
+
 
 class App(object):
     def __init__(self, database, files_dir):
@@ -202,6 +244,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == '/api/update':
                 self.api_update()
+                return
+            if route == '/api/changelog':
+                self.api_changelog()
                 return
             if route.startswith('/api/system/'):
                 self.api_system(route.rsplit('/', 1)[-1])
@@ -579,6 +624,11 @@ class Handler(BaseHTTPRequestHandler):
             self.fail('no image for that saved item', 404)
             return
         self.send_file(row['image_path'], 'image/png')
+
+    def api_changelog(self):
+        """The changelog, straight off disk: it has to work offline."""
+        self.send_json({'current': __version__,
+                        'versions': read_changelog()})
 
     def api_update(self):
         """Is there a newer release? Cached, so a busy day is one request."""

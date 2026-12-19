@@ -242,6 +242,18 @@ const STRINGS = {
   shotTip: ['Save a screenshot of this page', 'احفظ سكرين شوت للصفحة'],
   close: ['Close', 'إغلاق'],
   switchLanguage: ['Switch language', 'غيّر اللغة'],
+  navWhatsNew: ["What's new", 'التحديثات'],
+  mobNew: ['New', 'جديد'],
+  whatsNewTitle: ["What's new", 'التحديثات'],
+  whatsNewLead: ['Every version of ELECTRA CODE and what changed in it. This list ships inside the app, so it reads with no internet.',
+    'كل نسخة من ELECTRA CODE واللي اتغير فيها. اللستة دي جوه البرنامج، فبتتقرا من غير نت.'],
+  whatsNewCurrent: ['you are on this version', 'انت على النسخة دي'],
+  whatsNewAvailable: ['available now', 'متاحة دلوقتي'],
+  whatsNewEmpty: ['The changelog file is missing from this copy of the app.',
+    'ملف التحديثات مش موجود في النسخة دي.'],
+  whatsNewNotes: ['What this update says', 'اللي بيقوله التحديث'],
+  updateNow: ['Update to ', 'حدّث لـ '],
+  whatsNewReleases: ['Every release on GitHub', 'كل النسخ على جيتهب'],
 };
 
 function t(key) {
@@ -326,6 +338,7 @@ function render() {
   if (state.view === 'library') return renderLibrary(view);
   if (state.view === 'compare') return renderCompare(view);
   if (state.view === 'saved') return renderSaved(view);
+  if (state.view === 'whatsnew') return renderWhatsNew(view);
 }
 
 async function renderDashboard(view) {
@@ -1468,43 +1481,132 @@ if (isIos && !standalone) {
   button.onclick = () => alert(t('iosInstall'));
 }
 
+/* -------------------------------------------------------------- what's new */
+async function renderWhatsNew(view) {
+  view.append(el('h1', 'h1', esc(t('whatsNewTitle'))));
+  view.append(el('p', 'sub', esc(t('whatsNewLead'))));
+  let data = { current: '', versions: [] };
+  try {
+    data = await api('/api/changelog');
+  } catch (error) {
+    data = { current: '', versions: [] };
+  }
+  if (!updateInfo) {
+    try { updateInfo = await api('/api/update'); } catch (error) { updateInfo = null; }
+  }
+  const running = data.current || (state.stats && state.stats.version) || '';
+  const available = (updateInfo && updateInfo.available) ? updateInfo.version : '';
+  const arabic = state.lang === 'ar';
+  const versions = data.versions || [];
+  if (!versions.length) {
+    view.append(el('div', 'empty-state', esc(t('whatsNewEmpty'))));
+    return;
+  }
+  const list = el('div', 'changelog');
+  const known = versions.some((entry) => entry.version === available);
+  if (available && !known) {
+    // a newer version than this copy knows about: the notes come from the
+    // repository, so they are the only thing we can say about it
+    const card = el('div', 'cl-item current');
+    const head = el('div', 'cl-head');
+    head.append(el('span', 'cl-ver', esc(available)));
+    head.append(el('span', 'cl-badge available', esc(t('whatsNewAvailable'))));
+    card.append(head);
+    if (updateInfo && updateInfo.notes) {
+      card.append(el('p', 'cl-notes',
+        '<b>' + esc(t('whatsNewNotes')) + '</b>' + esc(updateInfo.notes)));
+    }
+    const actions = el('div', 'cl-actions');
+    const button = el('button', 'primary', esc(t('updateNow') + available));
+    button.onclick = () => applyUpdate(button);
+    actions.append(button);
+    card.append(actions);
+    list.append(card);
+  }
+  versions.forEach((entry) => {
+    const card = el('div', 'cl-item' + (entry.version === running ? ' current' : ''));
+    const head = el('div', 'cl-head');
+    head.append(el('span', 'cl-ver', esc(entry.version)));
+    if (entry.version === running) {
+      head.append(el('span', 'cl-badge current', esc(t('whatsNewCurrent'))));
+    }
+    if (available && entry.version === available) {
+      head.append(el('span', 'cl-badge available', esc(t('whatsNewAvailable'))));
+    }
+    card.append(head);
+    const items = el('ul', 'cl-list');
+    (entry.items || []).forEach((item) => {
+      const text = arabic ? (item.ar || item.en) : (item.en || item.ar);
+      if (text) items.append(el('li', null, esc(text)));
+    });
+    if (items.children.length) card.append(items);
+    if (available && entry.version === available) {
+      if (updateInfo && updateInfo.notes) {
+        card.append(el('p', 'cl-notes',
+          '<b>' + esc(t('whatsNewNotes')) + '</b>' + esc(updateInfo.notes)));
+      }
+      const actions = el('div', 'cl-actions');
+      const button = el('button', 'primary', esc(t('updateNow') + available));
+      button.onclick = () => applyUpdate(button);
+      actions.append(button);
+      card.append(actions);
+    }
+    list.append(card);
+  });
+  view.append(list);
+  const foot = el('p', 'cl-foot',
+    '<a href="https://github.com/minakhiry-electra/electra-code/releases" ' +
+    'target="_blank" rel="noopener">' + esc(t('whatsNewReleases')) + '</a>');
+  view.append(foot);
+}
+
 /* ---------------------------------------------------------------- updates */
+let updateInfo = null;
+
+async function applyUpdate(button) {
+  if (!updateInfo || !updateInfo.available) return;
+  const target = button || $('#update-chip');
+  const label = target.textContent;
+  target.textContent = t('updateApplying');
+  target.disabled = true;
+  try {
+    await api('/api/update/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restart: true }),
+    });
+    target.textContent = t('updateRestarting');
+    // the server restarts itself; wait for it to answer, then reload
+    let tries = 0;
+    const wait = setInterval(async () => {
+      tries += 1;
+      try {
+        const stats = await api('/api/stats');
+        if (stats && stats.version) {
+          clearInterval(wait);
+          window.location.reload();
+        }
+      } catch (error) {
+        if (tries > 40) { clearInterval(wait); window.location.reload(); }
+      }
+    }, 700);
+  } catch (error) {
+    target.textContent = t('updateFailed') + error.message;
+    target.disabled = false;
+    setTimeout(() => { target.textContent = label; }, 5000);
+  }
+}
+
 async function checkForUpdate() {
   try {
     const info = await api('/api/update');
+    updateInfo = info;
     if (!info.available) return;
     const button = $('#update-chip');
     button.classList.remove('hidden');
     button.textContent = t('updateAvailable') + ' ' + info.version;
-    button.onclick = async () => {
-      button.textContent = t('updateApplying');
-      button.disabled = true;
-      try {
-        await api('/api/update/apply', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ restart: true }),
-        });
-        button.textContent = t('updateRestarting');
-        // the server restarts itself; wait for it to answer, then reload
-        let tries = 0;
-        const wait = setInterval(async () => {
-          tries += 1;
-          try {
-            const stats = await api('/api/stats');
-            if (stats && stats.version) {
-              clearInterval(wait);
-              window.location.reload();
-            }
-          } catch (error) {
-            if (tries > 40) { clearInterval(wait); window.location.reload(); }
-          }
-        }, 700);
-      } catch (error) {
-        button.textContent = t('updateFailed') + error.message;
-        button.disabled = false;
-      }
-    };
+    // read what changed first; the update button is on that screen
+    button.onclick = () => setView('whatsnew');
   } catch (error) {
     /* offline, or the repository is unreachable: the app carries on */
   }
@@ -1525,13 +1627,15 @@ api('/api/stats').then((stats) => {
   if (versionLine) {
     versionLine.textContent = 'v' + (stats.version || '') +
       (stats.ocr ? '' : ' · OCR off');
+    versionLine.title = t('whatsNewTitle');
+    versionLine.onclick = () => setView('whatsnew');
   }
   checkForUpdate();
   const params = bootParams;
   const query = (params.get('q') || '').trim();
   const wanted = (params.get('view') || '').trim();
   const screens = ['dashboard', 'search', 'systems', 'system', 'library',
-    'compare', 'saved'];
+    'compare', 'saved', 'whatsnew'];
   if (query) {
     state.query = query;
     $('#q').value = query;
