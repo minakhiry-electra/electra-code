@@ -1,5 +1,5 @@
 {
-  "version": "0.8.3",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.3/ElectraCode-0.8.3.zip",
-  "notes": "ELECTRA CODE 0.8.3 - a screen that opens the app on your own Wi-Fi, with the address and a QR code drawn inside the app.\nشاشة جديدة تفتح البرنامج على الواي فاي بتاعك، بالعنوان وكود QR بيترسم جوه البرنامج."
+  "version": "0.8.4",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.4/ElectraCode-0.8.4.zip",
+  "notes": "ELECTRA CODE 0.8.4 - the update check reads version.json out of the repository itself, so a fresh screen is never a stale answer.\nالفحص بقى يقرا version.json من الريبو نفسه، فمفيش شاشة جديدة بتديك إجابة قديمة."
 }
