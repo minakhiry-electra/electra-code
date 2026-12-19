@@ -10,6 +10,7 @@ import json
 import mimetypes
 import os
 import re
+import sqlite3
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,6 +98,26 @@ class App(object):
 
 # ------------------------------------------------------------------ helpers
 
+def remember_search(connection, text, results):
+    """Keep the search history, but never let it fail a search.
+
+    This is the one write on a read path: during a long upload it must wait its
+    turn quietly, and if the library is held by another program it is dropped
+    rather than shown to the engineer as an error.
+    """
+    try:
+        with store.writing():
+            connection.execute(
+                'INSERT INTO search_history (query, results, created_at)'
+                " VALUES (?, ?, datetime('now'))", (text, results))
+            connection.commit()
+    except sqlite3.OperationalError:
+        try:
+            connection.rollback()
+        except sqlite3.Error:
+            pass
+
+
 def safe_name(name):
     body = os.path.basename(name or 'document.pdf')
     body = re.sub(r'[^A-Za-z0-9._\- ]+', '_', body)
@@ -180,8 +201,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def fail(self, message, status=400):
-        self.send_json({'error': message}, status)
+    def fail(self, message, status=400, code=None, arabic=None):
+        """Say what went wrong, in both languages when it matters."""
+        payload = {'error': message}
+        if code:
+            payload['code'] = code
+        if arabic:
+            payload['error_ar'] = arabic
+        self.send_json(payload, status)
+
+    def fail_busy(self, waited=None):
+        """The library was busy: say so, with the wait and the retry."""
+        seconds = int(waited if waited else store.BUSY_TIMEOUT_SECONDS)
+        self.fail(
+            'The library was busy with another write and did not free up '
+            'within %d seconds, so nothing was added. Nothing was lost and '
+            'nothing was half-written. Press upload again: it goes through '
+            'once the other write finishes.' % seconds,
+            503, code='library_busy',
+            arabic=u'المكتبة كانت مشغولة بكتابة تانية ومسابتش في خلال %d ثانية، '
+                   u'فحاجة ماتضافتش. مفيش حاجة ضاعت ومفيش حاجة اتكتبت نصها. '
+                   u'دوس ارفع تاني: هتعدي أول ما الكتابة التانية تخلص.'
+                   % seconds)
 
     # ------------------------------------------------------------- routes
 
@@ -282,6 +323,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(self.diagnostic())
                 return
             self.fail('no such route', 404)
+        except sqlite3.OperationalError as exc:
+            if store.is_locked(exc):
+                self.fail_busy()
+            else:
+                self.fail('the library could not be written: %s' % exc, 500)
         except Exception as exc:                       # pragma: no cover
             self.fail('%s: %s' % (exc.__class__.__name__, exc), 500)
 
@@ -317,7 +363,8 @@ class Handler(BaseHTTPRequestHandler):
                 document_id = int(route.rsplit('/', 1)[-1])
                 connection = self.app.connection()
                 try:
-                    store.delete_document(connection, document_id)
+                    with store.writing():
+                        store.delete_document(connection, document_id)
                 finally:
                     connection.close()
                 self.send_json({'deleted': document_id})
@@ -394,6 +441,7 @@ class Handler(BaseHTTPRequestHandler):
             guessed = ingest.guess_metadata(filename, '')
 
         connection = self.app.connection()
+        started = time.time()
         try:
             document_id, report = ingest.ingest(
                 connection, target,
@@ -414,6 +462,9 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(target)
             except Exception:
                 pass
+            if store.is_locked(exc):
+                self.fail_busy(time.time() - started)
+                return
             self.fail('that file could not be read as a PDF: %s' % exc)
             return
         finally:
@@ -438,10 +489,7 @@ class Handler(BaseHTTPRequestHandler):
             result = search.search(connection, text, documents, kinds, limit,
                                    allow_widened=widen)
             if text:
-                connection.execute(
-                    'INSERT INTO search_history (query, results, created_at)'
-                    " VALUES (?, ?, datetime('now'))", (text, len(result['hits'])))
-                connection.commit()
+                remember_search(connection, text, len(result['hits']))
         finally:
             connection.close()
         self.send_json(result)
@@ -467,7 +515,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             other = self.app.connection()
             try:
-                store.record_open(other, clause_id)
+                with store.writing():
+                    store.record_open(other, clause_id)
             finally:
                 other.close()
         except Exception:
@@ -566,11 +615,12 @@ class Handler(BaseHTTPRequestHandler):
                 image_path = self.write_screenshot(
                     document, page, clause_id, box)
 
-            saved_id = store.add_saved(
-                connection, kind=kind, clause_id=clause_id,
-                document_id=document_id, page_id=page_id, quote=quote,
-                note=note, title=title, tags=tags, box=box,
-                image_path=image_path)
+            with store.writing():
+                saved_id = store.add_saved(
+                    connection, kind=kind, clause_id=clause_id,
+                    document_id=document_id, page_id=page_id, quote=quote,
+                    note=note, title=title, tags=tags, box=box,
+                    image_path=image_path)
         finally:
             connection.close()
         self.send_json({'saved': True, 'id': saved_id, 'kind': kind,
@@ -617,7 +667,8 @@ class Handler(BaseHTTPRequestHandler):
         saved_id = int(pieces[3])
         connection = self.app.connection()
         try:
-            removed = store.delete_saved(connection, saved_id)
+            with store.writing():
+                removed = store.delete_saved(connection, saved_id)
         finally:
             connection.close()
         if removed is None:
@@ -813,11 +864,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             answer = assistant.ask(connection, question, documents, system)
             if question:
-                connection.execute(
-                    'INSERT INTO search_history (query, results, created_at)'
-                    " VALUES (?, ?, datetime('now'))",
-                    (question, len(answer.get('requirements') or [])))
-                connection.commit()
+                remember_search(connection, question,
+                                len(answer.get('requirements') or []))
         finally:
             connection.close()
         answer['table_url'] = ('/api/visual/table?q=%s'
@@ -886,11 +934,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         connection = self.app.connection()
         try:
-            media_id = store.add_media(
-                connection, document_id=int(document_id),
-                clause_id=payload.get('clause_id'),
-                kind=(payload.get('kind') or 'video'),
-                title=(payload.get('title') or ''), url=url)
+            with store.writing():
+                media_id = store.add_media(
+                    connection, document_id=int(document_id),
+                    clause_id=payload.get('clause_id'),
+                    kind=(payload.get('kind') or 'video'),
+                    title=(payload.get('title') or ''), url=url)
         finally:
             connection.close()
         self.send_json({'media_id': media_id})

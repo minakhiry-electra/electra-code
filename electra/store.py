@@ -7,9 +7,11 @@ carries the document it came from, the page it sits on, and the printed page
 number, because a citation with no page is not a citation.
 """
 
+import contextlib
 import json
 import os
 import sqlite3
+import threading
 
 from electra import systems as systems_module
 from electra import taxonomy
@@ -178,17 +180,64 @@ ADDED_COLUMNS = {
 }
 
 
+# One place opens every connection, so no code path can miss these.
+#
+# SQLite has one writer at a time. In the default rollback journal a reader
+# also blocks the writer's commit, and the default wait is five seconds, so a
+# library being written to fails with "database is locked" instead of waiting.
+# The three settings below are what make a second writer wait its turn instead
+# of failing, and what keep a reader from blocking a commit at all.
+BUSY_TIMEOUT_MS = 30000        # a contended write waits half a minute
+BUSY_TIMEOUT_SECONDS = BUSY_TIMEOUT_MS / 1000.0
+
+# Within one process, threads queue here before they write, so they never
+# collide with each other at all. Separate processes are handled by the
+# single-instance guard in electra/instance.py.
+WRITE_LOCK = threading.RLock()
+
+
 def connect(path):
+    """Open the library with the settings every connection must have."""
     folder = os.path.dirname(os.path.abspath(path))
     if folder and not os.path.isdir(folder):
         os.makedirs(folder)
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path, timeout=BUSY_TIMEOUT_SECONDS)
     connection.row_factory = sqlite3.Row
+    # the wait, set on the connection itself so it holds for every statement
+    connection.execute('PRAGMA busy_timeout = %d' % BUSY_TIMEOUT_MS)
+    # readers never block a writer's commit, and a writer never blocks a reader
+    try:
+        connection.execute('PRAGMA journal_mode = WAL')
+    except sqlite3.OperationalError:
+        pass                      # a network share may refuse; the rest holds
+    connection.execute('PRAGMA synchronous = NORMAL')
     connection.execute('PRAGMA foreign_keys = ON')
     connection.executescript(SCHEMA)
     _migrate(connection)
     connection.commit()
     return connection
+
+
+def journal_mode(connection):
+    """What SQLite actually chose, for the tests and for the diagnostics."""
+    return connection.execute('PRAGMA journal_mode').fetchone()[0]
+
+
+def busy_timeout(connection):
+    return connection.execute('PRAGMA busy_timeout').fetchone()[0]
+
+
+@contextlib.contextmanager
+def writing():
+    """Serialise writes inside this process: one writer at a time, in order."""
+    with WRITE_LOCK:
+        yield
+
+
+def is_locked(error):
+    """True when SQLite refused because another writer or reader holds it."""
+    text = str(error).lower()
+    return 'database is locked' in text or 'database table is locked' in text
 
 
 def _table_columns(connection, table):

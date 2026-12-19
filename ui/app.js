@@ -366,8 +366,18 @@ const levelText = (level) => t(LEVEL_LABEL[level] || 'levelStatement');
 async function api(path, options) {
   const response = await fetch(path, options);
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || response.statusText);
+  if (!response.ok) {
+    const error = new Error(body.error || response.statusText);
+    error.code = body.code || '';
+    error.ar = body.error_ar || '';
+    throw error;
+  }
   return body;
+}
+
+function errorText(error) {
+  if (state.lang === 'ar' && error && error.ar) return error.ar;
+  return (error && error.message) || '';
 }
 
 /* ---------------------------------------------------------------- views */
@@ -1428,9 +1438,10 @@ async function uploadFiles(files, fields, status, results) {
           seconds: ((Date.now() - started) / 1000).toFixed(1) });
       }
     } catch (error) {
-      failed.push(file.name + ' — ' + error.message);
+      const said = errorText(error);
+      failed.push(file.name + ' — ' + said);
       if (results) {
-        results.push({ name: file.name, ok: false, detail: error.message,
+        results.push({ name: file.name, ok: false, detail: said,
           seconds: ((Date.now() - started) / 1000).toFixed(1) });
       }
     }

@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from electra import ingest
+from electra import instance
 from electra import server
 from electra import store
 
@@ -134,13 +135,31 @@ def local_addresses():
     return found
 
 
+GUARD = []
+
+
 def command_serve(args):
     if not ingest.available():
         print('PyMuPDF is needed to read PDFs:  pip install pymupdf')
         return 2
     if not os.path.isdir(DATA):
         os.makedirs(DATA)
+    # one copy at a time: a second writer on one library is the thing that
+    # turns an upload into "database is locked"
+    guard = instance.Guard(DATA)
+    if not guard.acquire(args.port):
+        other = guard.existing()
+        url = 'http://127.0.0.1:%d' % (other.get('port') or args.port)
+        print(instance.ALREADY_RUNNING % (url, url))
+        if not args.no_browser:
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
+        return 0
+    GUARD.append(guard)
     httpd = server.serve(DATABASE, FILES, args.host, args.port)
+    guard.announce(httpd.server_address[1])
     address = 'http://%s:%d' % (args.host, args.port)
     print('ELECTRA CODE is running at %s' % address)
     if args.host in ('0.0.0.0', '::'):
@@ -161,6 +180,7 @@ def command_serve(args):
         print('\nstopped')
     finally:
         httpd.server_close()
+        guard.release()
     return 0
 
 

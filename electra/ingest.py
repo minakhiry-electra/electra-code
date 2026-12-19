@@ -248,10 +248,35 @@ def _union(boxes):
     return (x0, y0, x1, y1)
 
 
+# How many pages go into one transaction. A big code takes a long time to
+# read, and a single transaction for the whole document would keep every other
+# writer out for that whole time. Committing every few pages keeps the library
+# writable while a 900-page book indexes, and costs nothing measurable.
+BATCH_PAGES = 20
+
+
 def ingest(connection, path, title, code_name='', publisher='', edition='',
            year='', language='', source_url='', access_rights='user-provided',
-           confidence='C', note=''):
-    """Index one document. Returns (document id, report)."""
+           confidence='C', note='', batch=BATCH_PAGES):
+    """Index one document. Returns (document id, report).
+
+    The document is written in bounded batches: it appears at once with status
+    ``indexing``, pages and clauses are committed every ``batch`` pages, and it
+    becomes ``indexed`` at the end. A failure leaves it marked, never silently
+    half-present, and the write lock is held for the whole run so two threads
+    in this process queue instead of colliding.
+    """
+    with store.writing():
+        return _ingest(connection, path, title, code_name=code_name,
+                       publisher=publisher, edition=edition, year=year,
+                       language=language, source_url=source_url,
+                       access_rights=access_rights, confidence=confidence,
+                       note=note, batch=batch)
+
+
+def _ingest(connection, path, title, code_name='', publisher='', edition='',
+            year='', language='', source_url='', access_rights='user-provided',
+            confidence='C', note='', batch=BATCH_PAGES):
     if not os.path.exists(path):
         raise ValueError('There is no file at %s' % path)
     pages = read_pages(path, strict=False)
@@ -276,8 +301,14 @@ def ingest(connection, path, title, code_name='', publisher='', edition='',
                          'read the pages itself.')
     digest = file_hash(path)
     existing = connection.execute(
-        'SELECT id, title FROM documents WHERE file_sha256 = ?',
+        'SELECT id, title, status FROM documents WHERE file_sha256 = ?',
         (digest,)).fetchone()
+    if existing is not None and (existing['status'] or '') == 'indexing':
+        # an earlier run died mid-document: it is not a finished copy, so it
+        # is cleared and indexed again rather than reported as a duplicate
+        store.delete_document(connection, existing['id'])
+        connection.commit()
+        existing = None
     if existing is not None:
         # the same file twice is not two editions: say so instead of making
         # a second copy of every page
@@ -292,14 +323,47 @@ def ingest(connection, path, title, code_name='', publisher='', edition='',
         file_path=os.path.abspath(path), file_sha256=digest,
         page_count=len(pages),
         added_at=datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        last_verified='', status='indexed', note=note)
+        last_verified='', status='indexing', note=note)
+    # the document exists from the first moment, so a half-indexed book is
+    # visible as such instead of appearing complete
+    connection.commit()
     clause_count = 0
     unreadable = []
+    try:
+        clause_count, unreadable = _write_pages(connection, document_id, pages,
+                                                batch)
+    except Exception:
+        # leave a marker instead of a book that looks complete but is not
+        try:
+            connection.rollback()
+            connection.execute("UPDATE documents SET status = 'failed'"
+                               " WHERE id = ?", (document_id,))
+            connection.commit()
+        except Exception:
+            pass
+        raise
+    connection.execute("UPDATE documents SET status = 'indexed'"
+                       " WHERE id = ?", (document_id,))
+    connection.commit()
+    report = {'document_id': document_id, 'pages': len(pages),
+              'clauses': clause_count, 'unreadable_pages': unreadable,
+              'ocr_pages': ocr_pages, 'sha256': digest}
+    return document_id, report
+
+
+def _write_pages(connection, document_id, pages, batch):
+    """Write the pages in bounded batches so the library stays writable."""
+    clause_count = 0
+    unreadable = []
+    written = 0
     for index, width, height, lines in pages:
         text = '\n'.join(line[0] for line in lines)
         label = printed_label(lines)
         page_id = store.add_page(connection, document_id, index, text, width,
                                  height, label)
+        written += 1
+        if batch and written % batch == 0:
+            connection.commit()
         if not text.strip():
             unreadable.append(index)
             continue
@@ -316,10 +380,7 @@ def ingest(connection, path, title, code_name='', publisher='', edition='',
                              table['box'], [table['box']], kind=table['kind'])
             clause_count += 1
     connection.commit()
-    report = {'document_id': document_id, 'pages': len(pages),
-              'clauses': clause_count, 'unreadable_pages': unreadable,
-              'ocr_pages': ocr_pages, 'sha256': digest}
-    return document_id, report
+    return clause_count, unreadable
 
 
 # ------------------------------------------------------------------ guessing

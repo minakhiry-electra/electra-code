@@ -7,6 +7,19 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.7
+
+- en: The library now opens in WAL mode with a 30-second wait, set in the one place every connection is created, so a write that finds the library busy waits its turn instead of failing after five seconds with "database is locked".
+- ar: المكتبة بقت بتفتح بنظام WAL وباستنى ٣٠ ثانية، ومظبوطة في المكان الوحيد اللي كل اتصال بيتعمل فيه، فأي كتابة تلاقي المكتبة مشغولة تستنى دورها بدل ما تفشل بعد ٥ ثواني بـ "database is locked".
+- en: One writer at a time inside the program: threads queue before they write, so the app's own requests cannot collide with each other.
+- ar: كاتب واحد بس في المرة جوه البرنامج: الخيوط بتصطف قبل ما تكتب، فطلبات البرنامج نفسها مش بتتصادم مع بعض.
+- en: An upload commits every few pages instead of holding one transaction for the whole document, so the library stays writable and searchable while a 900-page code indexes. A document appears at once with status "indexing" and becomes "indexed" at the end; a failure leaves it marked instead of looking complete, and re-uploading the same file indexes it again instead of calling it a duplicate.
+- ar: الرفع بقى بيكتب كل كام صفحة بدل ما يمسك معاملة واحدة للمستند كله، فالمكتبة تفضل قابلة للكتابة والبحث وهو بيفهرس كود ٩٠٠ صفحة. المستند بيظهر على طول بحالة "بيفهرس" وبيبقى "متفهرس" في الآخر؛ ولو فشل بيفضل متعلّم مش شكله كامل، ولو رفعت نفس الملف تاني بيفهرسه من جديد بدل ما يقولك مكرر.
+- en: One copy of the program at a time: a second copy says plainly, in Arabic and English, that the program is already running, opens the window that has it, and never opens a second writer on the same library.
+- ar: نسخة واحدة من البرنامج في المرة: النسخة التانية بتقول بالعربي والإنجليزي إن البرنامج شغال بالفعل، وتفتحلك الشاشة اللي فيها البرنامج، وعمرها ما بتفتح كاتب تاني على نفس المكتبة.
+- en: If the library is still busy, the upload says so in your language with the wait and what to do next, and never shows you a raw OperationalError.
+- ar: لو المكتبة فضلت مشغولة، الرفع بيقولك بلغتك مدة الانتظار واللي تعمله بعده، وعمره ما بيوريك OperationalError خام.
+
 ## 0.8.6
 
 - en: A one-sided row no longer claims the other code is silent. It reads "No matching indexed clause found" and names the code whose library has no match, because that is all the search established: the index found no matching clause, not that the requirement is absent from the code.
