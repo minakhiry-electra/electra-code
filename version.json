@@ -1,5 +1,5 @@
 {
-  "version": "0.8.0",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.0/ElectraCode-0.8.0.zip",
-  "notes": "ELECTRA CODE 0.8.0 - the app now updates itself. It checks this file on launch and offers the update in the sidebar."
+  "version": "0.8.1",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.1/ElectraCode-0.8.1.zip",
+  "notes": "ELECTRA CODE 0.8.1 - a what’s new screen inside the app: every version and what changed in it, offline, in both languages.\nشاشة التحديثات جوه البرنامج: كل نسخة واللي اتغير فيها، من غير نت، بالعربي والإنجليزي."
 }
