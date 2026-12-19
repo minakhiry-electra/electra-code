@@ -17,8 +17,13 @@ Three rules keep it honest.
 * Nothing is invented. A row exists only when at least one clause is filed
   under its key; a clause that names no area is reported as unplaced, never
   pushed into a pairing.
-* A gap is a fact about the library: the key has clauses from one code and
-  none from the other. It is shown as a gap row, not left out.
+* A one-sided row is a fact about the index, not about the code: the key has
+  clauses from one code and none from the other, which means no matching
+  indexed clause was found in that code's library. It is shown as a one-sided
+  row, not left out, and it never claims the other code is silent on the
+  requirement: a clause the taxonomy failed to place looks exactly the same
+  from here, so every one-sided row says "no matching indexed clause found"
+  and the unplaced clauses are listed with their citations beside it.
 * Numbers are read as written, with their units, and never converted. The row
   says which code states which value.
 """
@@ -266,6 +271,7 @@ def build(connection, per_side=MAX_PER_SIDE):
         'documents': documents,
         'rows': out_rows,
         'counts': counts,
+        'disclaimer': 'no_match_not_silence',
         'unplaced': unplaced_report,
         'needs_two': len(documents) < 2,
     }
@@ -311,6 +317,8 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved):
         'area_name_ar': taxonomy.arabic_for(area_key),
         'topic': topic_label,
         'status': status,
+        'basis': ('no_matching_indexed_clause' if missing
+                  else 'possible_match'),
         'cells': cells,
         'missing': missing,
         'differences': differences,

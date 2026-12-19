@@ -7,7 +7,11 @@ can be judged: same requirement in both books, different value in both books,
 and one requirement that only one book has.
 """
 
+import ast
+import io
+import json
 import os
+import re
 import shutil
 import tempfile
 
@@ -214,6 +218,126 @@ placed_numbers = []
 for row in result['rows']:
     placed_numbers += numbers_in(row)
 check('and it appears in no row', '9.1' not in placed_numbers)
+
+section('a one-sided row says what the index found, not what the code lacks')
+equal('every row says what its pairing rests on',
+      sorted(set(row['basis'] for row in result['rows'])),
+      ['no_matching_indexed_clause', 'possible_match'])
+equal('and the result says a no-match is not a silence',
+      result.get('disclaimer'), 'no_match_not_silence')
+one_sided = [row for row in result['rows'] if row['status'] == 'gap']
+check('there are one-sided rows to judge', len(one_sided) >= 2)
+equal('each of them rests on a no-match, never on silence',
+      set(row['basis'] for row in one_sided), set(['no_matching_indexed_clause']))
+overclaim = []
+for row in result['rows']:
+    spoken = json.dumps(row, ensure_ascii=False).lower()
+    for phrase in ('silent', 'does not cover', 'says nothing',
+                   'no requirement', 'not covered'):
+        if phrase in spoken:
+            overclaim.append((row['key'], phrase))
+equal('no row claims the other code is silent or lacks the requirement',
+      overclaim, [])
+docs = dict((document['code_name'], document['id'])
+            for document in result['documents'])
+row = find_row('7.4')
+if row:
+    equal('the surge row names exactly one code with no matching clause',
+          len(row['missing']), 1)
+    equal('and it is the other code, not the one that has the clause',
+          row['missing'], [docs['STD-A']])
+
+section('a relevant clause the index could not place never reads as a missing requirement')
+FALSE_GAP = [
+    ('70-301', [
+        ('Section 9.9 Transient overvoltage', 12),
+        ('A device limiting transient overvoltage shall be provided where', 10),
+        ('the supply enters the installation.', 10),
+    ]),
+]
+folder3 = tempfile.mkdtemp(prefix='electra-align-falsegap-')
+connection3 = store.connect(os.path.join(folder3, 'library.db'))
+os.makedirs(os.path.join(folder3, 'files'), exist_ok=True)
+a3 = build(os.path.join(folder3, 'code-a.pdf'), CODE_A + FALSE_GAP)
+ingest.ingest(connection3, a3, title='Standard A (test data)',
+              code_name='STD-A', edition='2026', publisher='Test',
+              confidence='C')
+b3 = build(os.path.join(folder3, 'code-b.pdf'), CODE_B)
+ingest.ingest(connection3, b3, title='Standard B (test data)',
+              code_name='STD-B', edition='2024', publisher='Test',
+              confidence='C')
+false_gap = align.build(connection3)
+equal('the covering clause was not placed by the map',
+      false_gap['counts']['unplaced'], counts['unplaced'] + 1)
+surge = None
+for candidate in false_gap['rows']:
+    for items in candidate['cells'].values():
+        for item in items:
+            if item['number'] == '7.4':
+                surge = candidate
+check('the surge requirement still has its row', surge is not None)
+if surge:
+    equal('the row is one-sided', surge['status'], 'gap')
+    equal('and it says the index found no match, not that the code is silent',
+          surge['basis'], 'no_matching_indexed_clause')
+    equal('the code named as having no match is the one that has none',
+          surge['missing'], [docs['STD-A']])
+    spoken = json.dumps(surge, ensure_ascii=False).lower()
+    check('nothing in the row says the other code lacks the requirement',
+          'silent' not in spoken and 'does not cover' not in spoken)
+unplaced_samples = [sample for group in false_gap['unplaced']
+                    for sample in group['samples']]
+carried = [sample for sample in unplaced_samples
+           if 'transient overvoltage' in (sample['snippet'] or '').lower()]
+equal('the clause that does cover it is listed as not compared', len(carried), 1)
+if carried:
+    check('with its own citation', bool(carried[0]['citation']))
+    equal('under its own number', carried[0]['number'], '9.9')
+    placed_numbers = []
+    for row in false_gap['rows']:
+        placed_numbers += numbers_in(row)
+    check('and it is in no row', '9.9' not in placed_numbers)
+connection3.close()
+shutil.rmtree(folder3, ignore_errors=True)
+
+section('the words on screen say the same thing as the engine')
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+source = io.open(os.path.join(ROOT, 'ui', 'app.js'), encoding='utf-8').read()
+
+
+def ui_strings(key):
+    found = re.search(r'\n  %s: (\[.*?\]),\n' % re.escape(key), source, re.S)
+    if not found:
+        return []
+    return ast.literal_eval(found.group(1))
+
+
+equal('the one-sided label, English', ui_strings('cmpGap'),
+      ['No matching indexed clause found', u'مفيش بند مطابق في المكتبة'])
+equal('the aligned label, English and Arabic', ui_strings('cmpPossible'),
+      ['Possible matches, verify scope and exceptions at the cited pages',
+       u'مطابقة محتملة — راجع النطاق والاستثناءات في الصفحات المذكورة'])
+check('the empty cell names the library, not silence',
+      'No matching clause in this code' in ui_strings('cmpGapCell')[0])
+check('the note says a no-match is not a silence',
+      'does not mean the code is silent' in ui_strings('cmpGapNote')[0])
+check('the old "one code only" chip is gone',
+      'one code only' not in source)
+check('the old "says nothing here" cell is gone',
+      'This code says nothing here' not in source)
+check('the old lead no longer promises coverage claims',
+      'what one code covers and the other does not' not in source)
+
+section('the changelog does not leave the old claim standing')
+changelog = io.open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8').read()
+check('the English claim is gone', 'the other does not' not in changelog)
+check('the Arabic claim is gone', u'والتاني لأ' not in changelog)
+check('0.8.6 is the newest entry', changelog.split('## ')[1].startswith('0.8.6'))
+entry = changelog.split('## ')[1]
+check('and it is in both languages',
+      '- en: ' in entry and u'- ar: ' in entry)
+check('and it says the old wording was corrected',
+      'corrects 0.8.5' in entry)
 
 section('one code is not a comparison')
 folder2 = tempfile.mkdtemp(prefix='electra-align-one-')

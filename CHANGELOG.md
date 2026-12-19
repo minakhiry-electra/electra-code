@@ -7,12 +7,25 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.6
+
+- en: A one-sided row no longer claims the other code is silent. It reads "No matching indexed clause found" and names the code whose library has no match, because that is all the search established: the index found no matching clause, not that the requirement is absent from the code.
+- ar: السطر اللي من ناحية واحدة مبقاش يقول إن الكود التاني ساكت. بقى مكتوب فيه "مفيش بند مطابق في المكتبة" وبيسمّي الكود اللي مكتبته مفيهاش مطابق، لأن ده كل اللي البحث أثبته: الفهرس ملقاش بند مطابق، مش إن الطلب مش موجود في الكود.
+- en: Rows where both codes have clauses now say "Possible matches, verify scope and exceptions at the cited pages", because sharing a taxonomy row makes a pairing a candidate, not a settled one.
+- ar: السطور اللي الكودين فيهم عندهم بنود بقت تقول "مطابقة محتملة — راجع النطاق والاستثناءات في الصفحات المذكورة"، لأن مشاركة السطر في الخريطة بتخلي المطابقة مرشحة، مش محسومة.
+- en: Values and citations are unchanged: every value exactly as the code printed it, no conversion, no inference.
+- ar: القيم والمراجع زي ما هي: كل قيمة زي ما الكود طبعها، من غير تحويل ومن غير استنتاج.
+- en: A clause the taxonomy could not place is still listed under "Not compared" with its citation, and a new test proves it never turns into a one-sided row that reads like a missing requirement.
+- ar: البند اللي الخريطة معرفتش تصنفه لسه بيتسجل تحت "مش داخل المقارنة" بمرجعه، وفيه اختبار جديد بيثبت إنه مستحيل يتحول لسطر من ناحية واحدة يتقري كأن الطلب ناقص.
+- en: This corrects 0.8.5, which worded a one-sided row as the other code not covering the requirement. The engine never established that, and the same test run already had an unplaced clause and coarse grouping.
+- ar: ده تصحيح لـ 0.8.5، اللي كان بيكتب السطر من ناحية واحدة كأن الكود التاني مش مغطي الطلب. المحرك عمره ما أثبت ده، ونفس التشغيل كان فيه بند مش متصنف وتجميع خشن.
+
 ## 0.8.5
 
 - en: The comparison is now an alignment, not a search. Every clause is filed under its work area and, where the map supports it, its subtopic; two codes meet in a row because they answer the same requirement, not because they share a word.
 - ar: المقارنة بقت صفّ حقيقي مش بحث. كل بند بيتصنف تحت مجاله، وتحت موضوعه لو الخريطة تدعم ده؛ والكودين بيتقابلوا في سطر واحد لأنهم بيجاوبوا على نفس الطلب، مش لأن في كلمة مشتركة.
-- en: Each row says what both codes require with its own citation and page, where they differ with the value and the unit each code states, and what one code covers and the other does not, as a gap row rather than an omission.
-- ar: كل سطر بيقول اللي بيقوله الكودين، كل واحد بمرجعه وصفحته، وفين بيختلفوا بالقيمة والوحدة اللي كل كود قالها، واللي كود بيغطيه والتاني لأ — كسطر ناقص باين، مش سكوت.
+- en: Each row says what both codes require with its own citation and page, where they differ with the value and the unit each code states, and where one code has a clause and no matching clause was found in the other, as a one-sided row rather than an omission.
+- ar: كل سطر بيقول اللي بيقوله الكودين، كل واحد بمرجعه وصفحته، وفين بيختلفوا بالقيمة والوحدة اللي كل كود قالها، وفين في كود عنده بند ومفيش بند مطابق في مكتبة التاني — كسطر من ناحية واحدة باين، مش سكوت.
 - en: Values are compared inside their unit family, so 900 mm against 1.0 m is a real difference and both are shown as the codes wrote them. A clause that names no area is listed as not compared instead of being paired with something that only looks similar.
 - ar: القيم بتتقارن جوه عيلة الوحدة، فـ 900 مم قصاد 1.0 م فرق حقيقي والاتنين بيتعرضوا زي ما الكود كتبهم. وأي بند مش متصنف بيتسجل "مش داخل المقارنة" بدل ما يتقارن بحاجة شبهه بالشكل.
 - en: With fewer than two codes the screen says a comparison needs a second code and offers the upload, instead of showing an empty table.

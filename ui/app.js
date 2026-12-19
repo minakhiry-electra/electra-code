@@ -261,18 +261,22 @@ const STRINGS = {
   whatsNewSelfUpdate: ['The update button downloads, installs and restarts the app by itself. You never need a zip or a download page again.',
     'زرار التحديث بينزّل ويسطّب ويعيد تشغيل البرنامج لوحده. مش هتحتاج تنزّل zip ولا تفتح صفحة تحميل تاني.'],
   navPhone: ['Open on your phone', 'افتح على الموبايل'],
-  cmpLeadAligned: ['Every requirement in your library, lined up by system and topic: what both codes say, where they differ, and what one code covers and the other does not.',
-    'كل بند في مكتبتك، مصفوف بالمجال والموضوع: اللي بيقوله الكودين، وفين بيختلفوا، واللي كود بيغطيه والتاني لأ.'],
+  cmpLeadAligned: ['Every requirement in your library, lined up by system and topic: what both codes say, where they differ, and where one code has a clause and no matching indexed clause was found in the other. A one-sided row is about the index, not a claim that the other code is silent.',
+    'كل بند في مكتبتك، مصفوف بالمجال والموضوع: اللي بيقوله الكودين، وفين بيختلفوا، وفين في بند في كود ومفيش بند مطابق في مكتبة التاني. السطر اللي من ناحية واحدة كلامه عن الفهرس، مش حكم إن الكود التاني ساكت.'],
   cmpNeedsTwo: ['A comparison needs two codes. Upload a second document and this screen fills itself.',
     'المقارنة محتاجة كودين. ارفع مستند تاني والشاشة دي هتتعبى لوحدها.'],
   cmpNeedsTwoBtn: ['Upload a code', 'ارفع كود'],
   cmpCounts: ['requirements lined up', 'بند متصف'],
   cmpCountDiffer: ['differ', 'مختلف'],
-  cmpCountGap: ['one-sided', 'من ناحية واحدة'],
-  cmpGapCell: ['This code says nothing here', 'الكود ده مبيقولش حاجة هنا'],
+  cmpCountGap: ['no match found', 'مفيش مطابق'],
+  cmpGapCell: ['No matching clause in this code\'s library', 'مفيش بند مطابق في مكتبة الكود ده'],
   cmpDiffer: ['they differ', 'بيختلفوا'],
   cmpSame: ['they agree', 'متفقين'],
-  cmpGap: ['one code only', 'كود واحد بس'],
+  cmpGap: ['No matching indexed clause found', 'مفيش بند مطابق في المكتبة'],
+  cmpPossible: ['Possible matches, verify scope and exceptions at the cited pages',
+    'مطابقة محتملة — راجع النطاق والاستثناءات في الصفحات المذكورة'],
+  cmpGapNote: ['A one-sided row means no matching indexed clause was found in that code\'s library. It does not mean the code is silent on the requirement: check the cited pages of the code that has the clause, and the clauses under Not compared.',
+    'السطر اللي من ناحية واحدة معناه إن مفيش بند مطابق اتلقى في مكتبة الكود التاني. مش معناه إن الكود ساكت عن الطلب: راجع الصفحات المذكورة للكود اللي عنده البند، والبنود اللي تحت "مش داخل المقارنة".'],
   cmpRequirement: ['Requirement', 'البند'],
   cmpDifference: ['Difference', 'الفرق'],
   cmpValues: ['values as written', 'القيم زي ما مكتوبة'],
@@ -704,6 +708,25 @@ function cmpStatusText(status) {
   return t('cmpSame');
 }
 
+function cmpMissingNames(row, result) {
+  return (row.missing || []).map((id) => {
+    const document = (result.documents || []).find(
+      (item) => String(item.id) === String(id)) || {};
+    return docLabel(document) || '?';
+  }).filter(Boolean).join(' · ');
+}
+
+function cmpRowNote(row, result) {
+  const note = el('div', 'cmp-note');
+  if (row.status === 'gap') {
+    const names = cmpMissingNames(row, result);
+    note.textContent = t('cmpGapNote') + (names ? ' (' + names + ')' : '');
+  } else {
+    note.textContent = t('cmpPossible');
+  }
+  return note;
+}
+
 function cmpStatusClass(status) {
   if (status === 'differ') return 'warn';
   if (status === 'gap') return 'dim';
@@ -732,14 +755,18 @@ function cmpCell(item) {
   return block;
 }
 
-function cmpRowHead(row) {
+function cmpRowHead(row, result) {
   const head = el('div', 'cmp-row-head');
   const arabic = state.lang === 'ar';
   head.append(el('span', 'cmp-area',
     esc(arabic ? (row.area_name_ar || row.area_name) : row.area_name)));
   if (row.topic) head.append(el('span', 'cmp-sub', esc(row.topic)));
-  head.append(el('span', 'chip ' + cmpStatusClass(row.status),
-    esc(cmpStatusText(row.status))));
+  let label = cmpStatusText(row.status);
+  if (row.status === 'gap') {
+    const names = cmpMissingNames(row, result);
+    if (names) label += ' · ' + names;
+  }
+  head.append(el('span', 'chip ' + cmpStatusClass(row.status), esc(label)));
   return head;
 }
 
@@ -829,7 +856,8 @@ function renderUnplaced(view, result) {
 function renderCompareColumns(view, result) {
   result.rows.forEach((row) => {
     const wrap = el('div', 'cmp-row');
-    wrap.append(cmpRowHead(row));
+    wrap.append(cmpRowHead(row, result));
+    wrap.append(cmpRowNote(row, result));
     const grid = el('div', 'compare');
     result.documents.forEach((document) => {
       const col = el('div', 'col');
@@ -869,6 +897,7 @@ function renderCompareTable(view, result) {
     label.innerHTML = '<b>' + esc(state.lang === 'ar'
       ? (row.area_name_ar || row.area_name) : row.area_name) + '</b>' +
       (row.topic ? '<div class="cmp-sub">' + esc(row.topic) + '</div>' : '');
+    label.append(cmpRowNote(row, result));
     line.append(label);
     result.documents.forEach((document) => {
       const cell = el('td');
@@ -889,7 +918,8 @@ function renderCompareTable(view, result) {
     });
     const diff = el('td');
     if (row.status === 'gap') {
-      diff.textContent = t('cmpGap');
+      const names = cmpMissingNames(row, result);
+      diff.textContent = t('cmpGap') + (names ? ' · ' + names : '');
     } else if (!row.differences.length) {
       diff.textContent = t('cmpSame');
     } else {
@@ -936,6 +966,7 @@ function renderCompareDiff(view, result) {
     label.innerHTML = '<b>' + esc(state.lang === 'ar'
       ? (row.area_name_ar || row.area_name) : row.area_name) + '</b>' +
       (row.topic ? '<div class="cmp-sub">' + esc(row.topic) + '</div>' : '');
+    label.append(cmpRowNote(row, result));
     line.append(label);
     result.documents.forEach((document) => {
       const cell = el('td');
@@ -964,7 +995,8 @@ function renderCompareDiff(view, result) {
 function renderComparePages(view, result) {
   result.rows.forEach((row) => {
     const wrap = el('div', 'cmp-row');
-    wrap.append(cmpRowHead(row));
+    wrap.append(cmpRowHead(row, result));
+    wrap.append(cmpRowNote(row, result));
     const grid = el('div', 'compare');
     result.documents.forEach((document) => {
       const col = el('div', 'col');
