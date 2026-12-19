@@ -2,6 +2,7 @@
 """The systems, ELECTRA AI, saved items and comparison, over the real API."""
 
 import json
+import time
 import os
 import shutil
 import tempfile
@@ -62,7 +63,24 @@ def post_json(path, payload):
         return json.loads(response.read().decode('utf-8'))
 
 
-def upload(base, pdf, title, code, edition, year):
+def wait_for_job(base, job_id, timeout=180):
+    """The upload queues the file; wait until this one has been indexed."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with urllib.request.urlopen(base + '/api/jobs') as response:
+            payload = json.loads(response.read().decode('utf-8'))
+        for job in payload['jobs']:
+            if job['id'] == job_id:
+                if job['status'] in ('done', 'failed'):
+                    return job
+                break
+        time.sleep(0.05)
+    raise RuntimeError('the index job did not finish in %ss' % timeout)
+
+
+def upload(
+
+base, pdf, title, code, edition, year):
     boundary = uuid.uuid4().hex
     parts = []
     fields = [('title', title), ('code_name', code), ('edition', edition),
@@ -82,7 +100,17 @@ def upload(base, pdf, title, code, edition, year):
         base + '/api/upload', data=body, method='POST',
         headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
     with urllib.request.urlopen(request) as response:
-        return json.loads(response.read().decode('utf-8'))
+        queued = json.loads(response.read().decode('utf-8'))
+    job = wait_for_job(base, queued['jobs'][0]['id'])
+    if job['status'] == 'failed':
+        raise ValueError(job.get('error') or 'index failed')
+    return {'document': {'pages': job['pages_done'],
+                         'clauses': job['clauses'],
+                         'document_id': job['document_id'],
+                         'ocr_pages': job['ocr_pages'],
+                         'guessed': job.get('guessed') or {},
+                         'title': job.get('title') or ''},
+            'job': job}
 
 
 def is_image(body, kind):
@@ -227,7 +255,14 @@ def main():
     check('the interface never claims a video exists when it does not',
           'No video or external reference attached' in script)
     check('the upload takes several files at once',
-          'multiple' in page and 'uploadFiles' in script)
+          'multiple' in page and 'queueFiles' in script)
+    check('the queue shows a real progress bar per file',
+          'job-bar' in script and 'job-fill' in script
+          and 'pages_total' in script)
+    check('a file can be retried on its own',
+          '/api/jobs/' in script and 'jobRetry' in script)
+    check('the queue survives a refresh',
+          'pollJobs()' in script and '/api/jobs' in script)
     check('PDFs can be dropped on the window',
           'dataTransfer' in script and 'drop' in script)
     check('a batch reports how many were indexed',

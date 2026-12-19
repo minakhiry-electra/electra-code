@@ -284,6 +284,18 @@ const STRINGS = {
   cmpUnplacedHint: ['These clauses named no system in the taxonomy, so they are listed here instead of being paired with something that only looks similar.',
     'البنود دي مش متصنفة تحت أي مجال، فبتتسجل هنا بدل ما تتقارن بحاجة شبهها بالشكل.'],
   cmpClauses: ['clauses', 'بند'],
+  jobQueued: ['waiting its turn', 'مستني دوره'],
+  jobReading: ['reading the pages', 'بيقرا الصفحات'],
+  jobIndexing: ['indexing the clauses', 'بيفهرس البنود'],
+  jobWorking: ['working', 'بيشتغل'],
+  jobDone: ['indexed', 'اتفهرس'],
+  jobFailed: ['failed', 'فشل'],
+  jobRetry: ['Try this file again', 'حاول تاني للملف ده'],
+  jobFailedWord: ['failed', 'فشل'],
+  pagesWord: ['pages', 'صفحة'],
+  clausesWord: ['clauses', 'بند'],
+  queuedCount: ['In the queue:', 'في الطابور:'],
+  queueRunning: ['Indexing now:', 'بيفهرس دلوقتي:'],
   cmpNoRows: ['Nothing to line up yet: the clauses in the library did not fall into a shared requirement.',
     'مفيش حاجة تتصف لسه: بنود المكتبة ماجتمعتش على بند مشترك.'],
   phoneTitle: ['Open on your phone', 'افتح على الموبايل'],
@@ -1404,66 +1416,112 @@ function cleanName(name) {
   return String(name || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
 }
 
-async function uploadFiles(files, fields, status, results) {
-  let done = 0;
-  const failed = [];
-  for (let index = 0; index < files.length; index += 1) {
-    const file = files[index];
-    const started = Date.now();
-    status.textContent = t('uploadingFile') + ' ' + (index + 1) + ' / ' +
-      files.length + ' — ' + file.name;
-    const body = new FormData();
-    body.append('file', file);
-    body.append('title', files.length > 1
-      ? cleanName(file.name)
-      : (fields.title || cleanName(file.name)));
-    SHARED_FIELDS.forEach((key) => {
-      if (fields[key]) body.append(key, fields[key]);
-    });
-    try {
-      const answer = await api('/api/upload', { method: 'POST', body: body });
-      const report = answer.document || {};
-      done += 1;
-      const notes = [];
-      if (report.duplicate_of) notes.push(t('duplicateNote') + ': ' + report.duplicate_of);
-      if (report.ocr_pages) notes.push(t('ocrDone') + ' (' + report.ocr_pages + ')');
-      if (report.guessed && (report.guessed.code_name || report.guessed.edition)) {
-        notes.push(t('guessedNote') + ': ' +
-          [report.guessed.code_name, report.guessed.edition].filter(Boolean).join(' '));
-      }
-      if (results) {
-        results.push({ name: file.name, ok: true,
-          detail: (report.pages || 0) + ' pages · ' + (report.clauses || 0) +
-            ' clauses' + (notes.length ? ' · ' + notes.join(' · ') : ''),
-          seconds: ((Date.now() - started) / 1000).toFixed(1) });
-      }
-    } catch (error) {
-      const said = errorText(error);
-      failed.push(file.name + ' — ' + said);
-      if (results) {
-        results.push({ name: file.name, ok: false, detail: said,
-          seconds: ((Date.now() - started) / 1000).toFixed(1) });
-      }
-    }
-  }
-  return { done: done, failed: failed };
+const JOB_POLL_MS = 700;
+let jobTimer = null;
+let jobRunning = false;
+
+function stageText(job) {
+  if (job.status === 'queued') return t('jobQueued');
+  if (job.status === 'done') return t('jobDone');
+  if (job.status === 'failed') return t('jobFailed');
+  if (job.stage === 'reading') return t('jobReading');
+  if (job.stage === 'indexing') return t('jobIndexing');
+  return t('jobWorking');
 }
 
-function renderUploadResults(results) {
+function renderJobs(jobs) {
   const box = $('#upload-results');
+  if (!box) return;
   box.innerHTML = '';
-  if (!results.length) return;
-  const head = el('div', 'section-title', t('uploadResults'));
-  box.append(head);
-  results.forEach((row) => {
-    const line = el('div', 'up-row' + (row.ok ? '' : ' bad'));
-    line.append(el('span', 'up-mark', row.ok ? '✓' : '✕'));
-    const text = el('div', 'up-text');
-    text.append(el('div', 'up-name', esc(row.name)));
-    text.append(el('div', 'doc-meta', esc(row.detail) + ' · ' + row.seconds + 's'));
-    line.append(text);
-    box.append(line);
+  if (!jobs || !jobs.length) return;
+  box.append(el('div', 'section-title', t('uploadResults')));
+  jobs.forEach((job) => {
+    const row = el('div', 'job-row' + (job.status === 'failed' ? ' bad'
+      : job.status === 'done' ? ' good' : ''));
+    const top = el('div', 'job-top');
+    top.append(el('span', 'job-name', esc(job.name)));
+    top.append(el('span', 'job-stage', esc(stageText(job))));
+    if (job.seconds) top.append(el('span', 'job-time', job.seconds + 's'));
+    row.append(top);
+
+    const total = job.pages_total || 0;
+    const done = job.pages_done || 0;
+    const bar = el('div', 'job-bar');
+    const fill = el('div', 'job-fill' + (total ? '' : ' moving'));
+    if (total) fill.style.width = Math.min(100, Math.round((done * 100) / total)) + '%';
+    bar.append(fill);
+    row.append(bar);
+
+    const meta = [];
+    if (total) meta.push(done + ' / ' + total + ' ' + t('pagesWord'));
+    if (job.clauses) meta.push(job.clauses + ' ' + t('clausesWord'));
+    if (job.ocr_pages) meta.push('OCR ' + job.ocr_pages);
+    if (job.duplicate_of) meta.push(t('duplicateNote') + ': ' + job.duplicate_of);
+    if (job.error) {
+      meta.push(state.lang === 'ar' && job.error_ar ? job.error_ar : job.error);
+    }
+    if (meta.length) row.append(el('div', 'job-meta', esc(meta.join(' · '))));
+
+    if (job.status === 'failed') {
+      const retry = el('button', 'ghost small', t('jobRetry'));
+      retry.onclick = async () => {
+        retry.disabled = true;
+        try { await api('/api/jobs/' + job.id + '/retry', { method: 'POST' }); }
+        catch (error) { /* the row stays; the next poll shows why */ }
+        pollJobs();
+      };
+      row.append(retry);
+    }
+    box.append(row);
   });
+}
+
+async function pollJobs() {
+  let payload;
+  try {
+    payload = await api('/api/jobs');
+  } catch (error) {
+    return null;
+  }
+  renderJobs(payload.jobs || []);
+  const active = !!payload.active;
+  if (active && !jobTimer) jobTimer = setInterval(pollJobs, JOB_POLL_MS);
+  if (!active && jobTimer) {
+    clearInterval(jobTimer);
+    jobTimer = null;
+  }
+  if (jobRunning && !active) {
+    jobRunning = false;
+    const finished = (payload.jobs || []).filter((job) => job.status === 'done');
+    const broken = (payload.jobs || []).filter((job) => job.status === 'failed');
+    const line = $('#upload-status');
+    if (line) {
+      line.textContent = t('indexedCount') + ' ' + finished.length + ' / ' +
+        (payload.jobs || []).length +
+        (broken.length ? ' · ' + broken.length + ' ' + t('jobFailedWord') : '');
+    }
+    render();
+  }
+  jobRunning = active || jobRunning;
+  return payload;
+}
+
+async function queueFiles(files, fields) {
+  const body = new FormData();
+  files.forEach((file) => body.append('file', file));
+  if (files.length === 1) {
+    body.append('title', fields.title || cleanName(files[0].name));
+  } else if (fields.title) {
+    body.append('title', fields.title);
+  }
+  SHARED_FIELDS.forEach((key) => {
+    if (fields[key]) body.append(key, fields[key]);
+  });
+  const answer = await api('/api/upload', { method: 'POST', body: body });
+  jobRunning = true;
+  renderJobs(answer.jobs || []);
+  if (!jobTimer) jobTimer = setInterval(pollJobs, JOB_POLL_MS);
+  return answer;
 }
 
 /* ---------------------------------------------------------------- wiring */
@@ -1552,33 +1610,16 @@ $('#upload-form').addEventListener('submit', async (event) => {
     fields[key] = (data.get(key) || '').toString().trim();
   });
   button.disabled = true;
-  const results = [];
-  const result = await uploadFiles(files, fields, status, results);
-  button.disabled = false;
-  renderUploadResults(results);
-  status.textContent = t('indexedCount') + ' ' + result.done + ' / ' + files.length;
-  if (!result.failed.length) {
+  status.textContent = t('queuedCount') + ' ' + files.length;
+  try {
+    await queueFiles(files, fields);
     form.reset();
-    render();
-    return;
-  }
-  // the failed ones stay on screen with their reason, and can be retried
-  const retry = $('#upload-retry');
-  retry.classList.remove('hidden');
-  retry.onclick = async () => {
-    const again = files.filter((file) => result.failed.some(
-      (entry) => entry.indexOf(file.name) === 0));
-    retry.classList.add('hidden');
-    button.disabled = true;
-    const second = [];
-    const outcome = await uploadFiles(again, fields, status, second);
+    status.textContent = t('queueRunning') + ' ' + files.length;
+  } catch (error) {
+    status.textContent = errorText(error);
+  } finally {
     button.disabled = false;
-    renderUploadResults(second);
-    status.textContent = t('indexedCount') + ' ' + outcome.done + ' / ' +
-      again.length;
-    render();
-  };
-  render();
+  }
 });
 
 ['dragenter', 'dragover'].forEach((name) => {
@@ -1930,6 +1971,7 @@ api('/api/stats').then((stats) => {
     versionLine.onclick = () => setView('whatsnew');
   }
   checkForUpdate();
+  pollJobs();
   const params = bootParams;
   const query = (params.get('q') || '').trim();
   const wanted = (params.get('view') || '').trim();

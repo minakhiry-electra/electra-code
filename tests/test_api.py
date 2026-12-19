@@ -2,6 +2,7 @@
 """The app itself: upload, search, the page image, save, compare, remove."""
 
 import json
+import time
 import os
 import shutil
 import tempfile
@@ -57,7 +58,24 @@ def post_json(path, payload):
         return json.loads(response.read().decode('utf-8'))
 
 
-def upload(base, pdf, title='Sample Electrical Code', code='SAMPLE'):
+def wait_for_job(base, job_id, timeout=180):
+    """The upload queues the file; wait until this one has been indexed."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with urllib.request.urlopen(base + '/api/jobs') as response:
+            payload = json.loads(response.read().decode('utf-8'))
+        for job in payload['jobs']:
+            if job['id'] == job_id:
+                if job['status'] in ('done', 'failed'):
+                    return job
+                break
+        time.sleep(0.05)
+    raise RuntimeError('the index job did not finish in %ss' % timeout)
+
+
+def upload(
+
+base, pdf, title='Sample Electrical Code', code='SAMPLE'):
     boundary = '----electra-test-boundary'
     parts = []
     fields = {'title': title, 'code_name': code, 'edition': '2026',
@@ -75,7 +93,17 @@ def upload(base, pdf, title='Sample Electrical Code', code='SAMPLE'):
         headers={'Content-Type': 'multipart/form-data; boundary=%s'
                                  % boundary}, method='POST')
     with urllib.request.urlopen(request) as response:
-        return json.loads(response.read().decode('utf-8'))
+        queued = json.loads(response.read().decode('utf-8'))
+    job = wait_for_job(base, queued['jobs'][0]['id'])
+    if job['status'] == 'failed':
+        raise ValueError(job.get('error') or 'index failed')
+    return {'document': {'pages': job['pages_done'],
+                         'clauses': job['clauses'],
+                         'document_id': job['document_id'],
+                         'ocr_pages': job['ocr_pages'],
+                         'guessed': job.get('guessed') or {},
+                         'title': job.get('title') or ''},
+            'job': job}
 
 
 def test_the_whole_way_through():

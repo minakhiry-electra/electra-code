@@ -7,6 +7,21 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.8
+
+- en: Pick ten files or one: they all go into a queue and are indexed one after another, with a row for each file instead of one progress line for the lot.
+- ar: اختار عشر ملفات أو ملف واحد: كلهم بيدخلوا طابور وبيتفهروس واحد ورا التاني، وكل ملف ليه سطره بدل سطر تقدّم واحد للكل.
+- en: Every row has a real progress bar: which stage it is in (reading the pages, indexing the clauses), pages read of the total, clauses written, and OCR pages. A stage with nothing countable shows a moving bar instead of a made-up percentage.
+- ar: كل سطر فيه شريط تقدّم حقيقي: هو في أنهي مرحلة (بيقرا الصفحات، بيفهرس البنود)، وكام صفحة من الإجمالي، وكام بند اتكتب، وكام صفحة OCR. والمرحلة اللي مفيهاش عدّ بتعرض شريط متحرك بدل نسبة مزيفة.
+- en: Indexing runs outside the request, so the app stays usable: search, open a clause and run a comparison while files are still indexing, and a clause is searchable as soon as its batch is committed.
+- ar: الفهرسة بقت برة الطلب، فالبرنامج يفضل شغال: ابحث وافتح بند واعمل مقارنة والملفات لسه بتتفهرس، والبند بيبقى قابل للبحث أول ما دفعته تتكتب.
+- en: A file that fails does not stop the queue: its row says why, in your language, and has its own retry that re-runs that file alone.
+- ar: الملف اللي بيفشل مبيقفش الطابور: سطره بيقول السبب بلغتك، وفيه زرار "حاول تاني" بيعيد الملف ده لوحده.
+- en: The queue lives in the program, not the page, so a refresh during a long index shows the same rows and the same progress instead of looking dead.
+- ar: الطابور عايش في البرنامج مش في الصفحة، فلو عملت تحديث للصفحة وهو بيفهرس هتلاقي نفس السطور ونفس التقدّم، مش شاشة ميتة.
+- en: Measured on ten files of sixty pages each: 1.82s through the queue against 2.04s for the old one-request-per-file path, and the screen stays usable throughout.
+- ar: بالقياس على عشر ملفات، كل واحد ٦٠ صفحة: ١.٨٢ ثانية بالطابور مقابل ٢.٠٤ ثانية للطريقة القديمة (طلب لكل ملف)، والشاشة بتفضل شغالة طول الوقت.
+
 ## 0.8.7
 
 - en: The library now opens in WAL mode with a 30-second wait, set in the one place every connection is created, so a write that finds the library busy waits its turn instead of failing after five seconds with "database is locked".

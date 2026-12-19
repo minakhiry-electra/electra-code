@@ -10,6 +10,7 @@ and one requirement that only one book has.
 import ast
 import io
 import json
+import time
 import os
 import re
 import shutil
@@ -332,8 +333,12 @@ section('the changelog does not leave the old claim standing')
 changelog = io.open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8').read()
 check('the English claim is gone', 'the other does not' not in changelog)
 check('the Arabic claim is gone', u'والتاني لأ' not in changelog)
-check('0.8.6 is the newest entry', changelog.split('## ')[1].startswith('0.8.6'))
-entry = changelog.split('## ')[1]
+entry = ''
+for piece in changelog.split('## ')[1:]:
+    if piece.startswith('0.8.6'):
+        entry = piece
+        break
+check('the 0.8.6 entry is still there', bool(entry))
 check('and it is in both languages',
       '- en: ' in entry and u'- ar: ' in entry)
 check('and it says the old wording was corrected',

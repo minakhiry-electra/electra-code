@@ -513,6 +513,19 @@ html[dir="rtl"] .phone-label{letter-spacing:0}
 .cmp-cell-line{cursor:pointer;margin-bottom:4px}
 .cmp-diff-line{font-size:12.5px;line-height:1.6;color:#CBD8EA}
 .cmp-note{font-size:11.5px;color:var(--dim);line-height:1.6;max-width:940px}
+.job-row{padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--panel)}
+.job-row.good{border-color:rgba(94,234,212,.35)}
+.job-row.bad{border-color:rgba(255,120,120,.45)}
+.job-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:7px}
+.job-name{font-weight:600;font-size:12.5px;color:#fff;unicode-bidi:plaintext}
+.job-stage{font-size:11.5px;color:var(--muted)}
+.job-time{margin-inline-start:auto;font:600 11.5px var(--mono);color:var(--dim)}
+.job-bar{height:6px;border-radius:99px;background:#101A2B;overflow:hidden}
+.job-fill{height:100%;width:0;background:linear-gradient(90deg,#3B9EFF,#5EEAD4);transition:width .35s ease}
+.job-fill.moving{width:35%;animation:jobSlide 1.2s ease-in-out infinite}
+@keyframes jobSlide{0%{margin-inline-start:-35%}100%{margin-inline-start:100%}}
+.job-meta{font-size:11.5px;color:var(--muted);margin-top:6px;unicode-bidi:plaintext}
+.job-row .ghost.small{margin-top:8px}
 .cmp-row > .cmp-note{padding:0 14px 10px}
 .cmp-table .cmp-note{margin-top:5px}
 .cmp-values{font:600 12.5px var(--mono);color:#5EEAD4;margin-bottom:3px}

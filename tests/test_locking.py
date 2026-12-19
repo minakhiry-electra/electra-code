@@ -188,11 +188,25 @@ def upload(path, label):
     started = time.time()
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
-            payload = json.loads(response.read().decode('utf-8'))
-            return {'label': label, 'ok': True,
+            queued = json.loads(response.read().decode('utf-8'))
+            status = response.status
+        job = None
+        deadline = time.time() + 180
+        while time.time() < deadline:
+            with urllib.request.urlopen(base + '/api/jobs', timeout=60) as reply:
+                jobs = json.loads(reply.read().decode('utf-8'))['jobs']
+            job = next((item for item in jobs if item['id'] == queued['jobs'][0]['id']), None)
+            if job and job['status'] in ('done', 'failed'):
+                break
+            time.sleep(0.05)
+        if job is None or job['status'] != 'done':
+            return {'label': label, 'ok': False,
                     'seconds': round(time.time() - started, 2),
-                    'pages': payload['document']['pages'],
-                    'status': response.status}
+                    'status': status, 'body': (job or {}).get('error', 'no job')}
+        return {'label': label, 'ok': True,
+                'seconds': round(time.time() - started, 2),
+                'pages': job['pages_done'],
+                'status': status}
     except urllib.error.HTTPError as exc:
         return {'label': label, 'ok': False, 'seconds': round(time.time() - started, 2),
                 'status': exc.code, 'body': exc.read().decode('utf-8', 'replace')[:200]}
@@ -310,25 +324,32 @@ request = urllib.request.Request(
     'http://127.0.0.1:8898/api/upload', data=body.getvalue(),
     headers={'Content-Type': 'multipart/form-data; boundary=%s' % boundary})
 started = time.time()
-try:
-    with urllib.request.urlopen(request, timeout=60) as response:
-        answer = json.loads(response.read().decode('utf-8'))
-        status = response.status
-except urllib.error.HTTPError as exc:
-    status = exc.code
-    answer = json.loads(exc.read().decode('utf-8'))
+with urllib.request.urlopen(request, timeout=60) as response:
+    queued = json.loads(response.read().decode('utf-8'))
+job = None
+deadline = time.time() + 60
+while time.time() < deadline:
+    with urllib.request.urlopen('http://127.0.0.1:8898/api/jobs', timeout=30) as reply:
+        jobs = json.loads(reply.read().decode('utf-8'))['jobs']
+    job = next((item for item in jobs if item['id'] == queued['jobs'][0]['id']), None)
+    if job and job['status'] in ('done', 'failed'):
+        break
+    time.sleep(0.05)
 spent = time.time() - started
-equal('a held library answers 503, not a crash', status, 503)
-equal('with a code the screen can act on', answer.get('code'), 'library_busy')
+equal('a held library fails that file, it does not hang the screen',
+      job and job['status'], 'failed')
+equal('with a code the screen can act on', job and job.get('code'),
+      'library_busy')
 check('the English message says what happened and what to do',
-      'busy' in answer.get('error', '').lower()
-      and 'again' in answer.get('error', '').lower())
-check('the Arabic message says the same', u'مشغولة' in answer.get('error_ar', ''))
+      'busy' in (job or {}).get('error', '').lower()
+      and 'retry' in (job or {}).get('error', '').lower())
+check('the Arabic message says the same',
+      u'مشغولة' in (job or {}).get('error_ar', ''))
 check('no raw exception is shown to the engineer',
-      'OperationalError' not in answer.get('error', '')
-      and 'OperationalError' not in answer.get('error_ar', ''))
-check('it waited for the busy timeout before saying so, not forever',
-      0.5 < spent < 10)
+      'OperationalError' not in (job or {}).get('error', '')
+      and 'OperationalError' not in (job or {}).get('error_ar', ''))
+check('it waited for the busy timeout before giving up, not forever',
+      0.5 < spent < 60)
 hold.rollback()
 hold.close()
 busy_httpd.shutdown()

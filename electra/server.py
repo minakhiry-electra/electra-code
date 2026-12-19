@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from electra import align
 from electra import assistant
 from electra import ingest
+from electra import jobs
 from electra import lan
 from electra import qr
 from electra import render
@@ -91,6 +92,7 @@ class App(object):
             store.backfill_systems(connection)
         finally:
             connection.close()
+        self.jobs = jobs.Queue(database, files_dir)
 
     def connection(self):
         return store.connect(self.database)
@@ -148,8 +150,16 @@ def parse_multipart(body, boundary):
         filename = re.search(r'filename="([^"]*)"', disposition)
         if name is None:
             continue
-        fields[name.group(1)] = (filename.group(1) if filename else None,
-                                 payload)
+        key = name.group(1)
+        entry = (filename.group(1) if filename else None, payload)
+        if key == 'file':
+            # many files at once is the normal case now
+            fields.setdefault('file', [])
+            if not isinstance(fields['file'], list):
+                fields['file'] = [fields['file']]
+            fields['file'].append(entry)
+        else:
+            fields[key] = entry
     return fields
 
 
@@ -289,6 +299,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/update':
                 self.api_update(query)
                 return
+            if route == '/api/jobs':
+                self.api_jobs()
+                return
             if route == '/api/align':
                 self.api_align()
                 return
@@ -338,6 +351,12 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/upload':
                 self.api_upload()
                 return
+            if route == '/api/jobs':
+                self.api_jobs()
+                return
+            if route.startswith('/api/jobs/') and route.endswith('/retry'):
+                self.api_job_retry(route.split('/')[3])
+                return
             if route == '/api/save':
                 self.api_save()
                 return
@@ -379,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
     # -------------------------------------------------------------- parts
 
     def api_upload(self):
+        """Take the files, put them on disk, and queue them. Answer at once."""
         length = int(self.headers.get('Content-Length') or 0)
         if length <= 0:
             self.fail('empty upload')
@@ -396,82 +416,78 @@ class Handler(BaseHTTPRequestHandler):
             self.fail('expected a multipart upload')
             return
         body = self.rfile.read(length)
-        fields = parse_multipart(body, boundary.encode('latin-1'))
-        if 'file' not in fields or fields['file'][1] is None:
+        parsed = parse_multipart(body, boundary.encode('latin-1'))
+        parts = parsed.get('file') or []
+        if isinstance(parts, tuple):
+            parts = [parts]
+        parts = [part for part in parts if part[1]]
+        if not parts:
             self.fail('no file in the upload')
-            return
-        filename, payload = fields['file']
-        if not payload:
-            self.fail('the file is empty')
-            return
-        if not filename.lower().endswith('.pdf'):
-            self.fail('only PDF files can be indexed. A .docx or a scan needs '
-                      'converting to a PDF with a text layer first.')
             return
 
         def value(name, default=''):
-            found = fields.get(name)
-            if not found or found[1] is None:
+            found = parsed.get(name)
+            if not found or not isinstance(found, tuple) or found[1] is None:
                 return default
             try:
                 return found[1].decode('utf-8').strip() or default
             except Exception:
                 return default
 
-        stored = safe_name(filename)
-        target = os.path.join(self.app.files_dir, stored)
-        counter = 1
-        while os.path.exists(target):
-            root, extension = os.path.splitext(stored)
-            target = os.path.join(self.app.files_dir,
-                                  '%s-%d%s' % (root, counter, extension))
-            counter += 1
-        handle = open(target, 'wb')
-        try:
-            handle.write(payload)
-        finally:
-            handle.close()
-
-        # what the file says about itself fills whatever the form left blank
-        try:
-            peek = ingest.read_pages(target)
-            first_text = '\n'.join(line[0] for line in peek[0][3]) if peek else ''
-            guessed = ingest.guess_metadata(filename, first_text)
-        except Exception:
-            guessed = ingest.guess_metadata(filename, '')
-
-        connection = self.app.connection()
-        started = time.time()
-        try:
-            document_id, report = ingest.ingest(
-                connection, target,
-                title=value('title') or guessed['title'],
-                code_name=value('code_name') or guessed['code_name'],
-                publisher=value('publisher') or guessed['publisher'],
-                edition=value('edition') or guessed['edition'],
-                year=value('year') or guessed['year'],
-                language=value('language') or guessed['language'],
-                source_url=value('source_url'),
-                access_rights=value('access_rights', 'user-provided'),
-                confidence=value('confidence', 'C'),
-                note=value('note'))
-        except Exception as exc:
-            # the file stays on disk but nothing was indexed, so say what
-            # went wrong instead of leaving a half-added document behind
+        refused = []
+        saved = []
+        for filename, payload in parts:
+            if not filename.lower().endswith('.pdf'):
+                refused.append(filename)
+                continue
+            stored = safe_name(filename)
+            target = os.path.join(self.app.files_dir, stored)
+            counter = 1
+            while os.path.exists(target):
+                root, extension = os.path.splitext(stored)
+                target = os.path.join(self.app.files_dir,
+                                      '%s-%d%s' % (root, counter, extension))
+                counter += 1
+            handle = open(target, 'wb')
             try:
-                os.remove(target)
-            except Exception:
-                pass
-            if store.is_locked(exc):
-                self.fail_busy(time.time() - started)
-                return
-            self.fail('that file could not be read as a PDF: %s' % exc)
+                handle.write(payload)
+            finally:
+                handle.close()
+            saved.append((target, filename))
+
+        if not saved:
+            self.fail('only PDF files can be indexed. A .docx or a scan needs '
+                      'converting to a PDF with a text layer first.')
             return
-        finally:
-            connection.close()
-        report['title'] = value('title') or guessed['title']
-        report['guessed'] = guessed
-        self.send_json({'document': report})
+
+        fields = {
+            'title': value('title'),
+            'code_name': value('code_name'),
+            'publisher': value('publisher'),
+            'edition': value('edition'),
+            'year': value('year'),
+            'language': value('language'),
+            'source_url': value('source_url'),
+            'access_rights': value('access_rights', 'user-provided'),
+            'confidence': value('confidence', 'C'),
+        }
+        if len(saved) > 1:
+            fields['title'] = ''          # a batch takes its names from files
+        queued = self.app.jobs.submit(saved, fields)
+        self.send_json({'jobs': queued, 'queued': len(queued),
+                        'refused': refused})
+
+    def api_jobs(self):
+        payload = {'jobs': self.app.jobs.list(),
+                   'active': self.app.jobs.active()}
+        self.send_json(payload)
+
+    def api_job_retry(self, job_id):
+        job = self.app.jobs.retry(job_id)
+        if job is None:
+            self.fail('that file is not finished or does not exist', 404)
+            return
+        self.send_json({'job': job})
 
     def api_search(self, query):
         text = (query.get('q') or [''])[0]

@@ -89,7 +89,32 @@ def file_hash(path):
     return digest.hexdigest()
 
 
-def read_pages(path, ocr=False, strict=True):
+def first_page_text(path):
+    """The first page's text only: enough to guess a title, and nothing more.
+
+    Reading the whole book just to look at its cover is what made the queue
+    slower than the old one-file-at-a-time path.
+    """
+    if pymupdf is None:
+        return ''
+    try:
+        document = pymupdf.open(path)
+    except Exception:
+        return ''
+    try:
+        if document.page_count == 0:
+            return ''
+        return document[0].get_text() or ''
+    except Exception:
+        return ''
+    finally:
+        try:
+            document.close()
+        except Exception:
+            pass
+
+
+def read_pages(path, ocr=False, strict=True, progress=None):
     """[(pdf_index, width, height, [(line text, (x0, y0, x1, y1))])]"""
     if pymupdf is None:
         raise RuntimeError('PyMuPDF is not installed: pip install pymupdf')
@@ -99,8 +124,11 @@ def read_pages(path, ocr=False, strict=True):
         raise ValueError('this PDF is password-protected, so its text cannot '
                          'be read. Remove the password and try again.')
     out = []
+    total = getattr(document, 'page_count', 0) or 0
     try:
         for index, page in enumerate(document):
+            if progress is not None:
+                progress(index, total)
             width = float(page.rect.width)
             height = float(page.rect.height)
             lines = []
@@ -257,7 +285,7 @@ BATCH_PAGES = 20
 
 def ingest(connection, path, title, code_name='', publisher='', edition='',
            year='', language='', source_url='', access_rights='user-provided',
-           confidence='C', note='', batch=BATCH_PAGES):
+           confidence='C', note='', batch=BATCH_PAGES, progress=None):
     """Index one document. Returns (document id, report).
 
     The document is written in bounded batches: it appears at once with status
@@ -271,20 +299,34 @@ def ingest(connection, path, title, code_name='', publisher='', edition='',
                        publisher=publisher, edition=edition, year=year,
                        language=language, source_url=source_url,
                        access_rights=access_rights, confidence=confidence,
-                       note=note, batch=batch)
+                       note=note, batch=batch, progress=progress)
 
 
 def _ingest(connection, path, title, code_name='', publisher='', edition='',
             year='', language='', source_url='', access_rights='user-provided',
-            confidence='C', note='', batch=BATCH_PAGES):
+            confidence='C', note='', batch=BATCH_PAGES, progress=None):
+    """progress(stage, done, total, clauses, ocr_pages), called as it goes."""
+
+    def say(stage, done, total, clauses=0, ocr=0):
+        if progress is None:
+            return
+        try:
+            progress(stage, done, total, clauses, ocr)
+        except Exception:
+            pass
+
     if not os.path.exists(path):
         raise ValueError('There is no file at %s' % path)
-    pages = read_pages(path, strict=False)
+    pages = read_pages(path, strict=False,
+                       progress=lambda index, total: say('reading', index,
+                                                         total))
     blank = [page for page in pages if not page[3]]
     ocr_pages = 0
     if blank and ocr_available():
         try:
-            retried = read_pages(path, ocr=True)
+            retried = read_pages(path, ocr=True,
+                                 progress=lambda index, total: say(
+                                     'reading', index, total, 0, index))
             for page in blank:
                 index = page[0]
                 if index < len(retried) and retried[index][3]:
@@ -330,8 +372,10 @@ def _ingest(connection, path, title, code_name='', publisher='', edition='',
     clause_count = 0
     unreadable = []
     try:
-        clause_count, unreadable = _write_pages(connection, document_id, pages,
-                                                batch)
+        clause_count, unreadable = _write_pages(
+            connection, document_id, pages, batch,
+            progress=lambda done, total, clauses, ocr: say(
+                'indexing', done, total, clauses, ocr), ocr_pages=ocr_pages)
     except Exception:
         # leave a marker instead of a book that looks complete but is not
         try:
@@ -351,7 +395,8 @@ def _ingest(connection, path, title, code_name='', publisher='', edition='',
     return document_id, report
 
 
-def _write_pages(connection, document_id, pages, batch):
+def _write_pages(connection, document_id, pages, batch, progress=None,
+                 ocr_pages=0):
     """Write the pages in bounded batches so the library stays writable."""
     clause_count = 0
     unreadable = []
@@ -362,6 +407,8 @@ def _write_pages(connection, document_id, pages, batch):
         page_id = store.add_page(connection, document_id, index, text, width,
                                  height, label)
         written += 1
+        if progress is not None:
+            progress(written, len(pages), clause_count, ocr_pages)
         if batch and written % batch == 0:
             connection.commit()
         if not text.strip():
