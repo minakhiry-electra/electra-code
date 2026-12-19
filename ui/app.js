@@ -260,6 +260,28 @@ const STRINGS = {
   whatsNewRecheck: ['Check again', 'افحص تاني'],
   whatsNewSelfUpdate: ['The update button downloads, installs and restarts the app by itself. You never need a zip or a download page again.',
     'زرار التحديث بينزّل ويسطّب ويعيد تشغيل البرنامج لوحده. مش هتحتاج تنزّل zip ولا تفتح صفحة تحميل تاني.'],
+  navPhone: ['Open on your phone', 'افتح على الموبايل'],
+  phoneTitle: ['Open on your phone', 'افتح على الموبايل'],
+  phoneLead: ['The app runs on this computer, with your library on its disk. Turn this on and the same app opens on your phone, over your own Wi-Fi.',
+    'البرنامج شغال على الجهاز ده، ومكتبتك على قرصه. لو فتحت ده، نفس البرنامج يفتح على موبايلك على نفس الواي فاي.'],
+  phoneOffLine: ['It is open on this computer only.', 'مقفول على الجهاز ده لوحده.'],
+  phoneOpen: ['Open it on my Wi-Fi', 'افتحه على الواي فاي'],
+  phoneClose: ['Turn it off', 'اقفله'],
+  phoneOpening: ['Opening…', 'بيفتح…'],
+  phoneClosing: ['Closing…', 'بيقفل…'],
+  phoneType: ['Type this address in the phone browser', 'اكتب العنوان ده في متصفح الموبايل'],
+  phoneOrScan: ['or point the phone camera at the code', 'أو صوّبه بكاميرا الموبايل'],
+  phoneAlso: ['Also reachable on this machine', 'وكمان على الجهاز ده'],
+  phoneCopy: ['Copy', 'انسخ'],
+  phoneCopied: ['Copied', 'اتنسخ'],
+  phoneRisk: ['While this is on, anyone on the same Wi-Fi can open the app and read your library. Turn it off and it closes at once. It does not stay on when the program restarts: you would have to turn it on again.',
+    'طول ما ده مفتوح، أي حد على نفس الواي فاي يقدر يفتح البرنامج ويقرا مكتبتك. اقفله وهيتقفل في نفس اللحظة. ومش هيفضل مفتوح لو البرنامج اتقفل واتفتح تاني: هتفتحه انت بنفسك.'],
+  phoneFirewall: ['The first time, Windows asks whether to let Python through the firewall. Allow private networks only, not public ones.',
+    'أول مرة، ويندوز هيسألك تسمح للـ Python تعدي الفايروول. اختار Private networks بس، مش Public.'],
+  phoneNoNetwork: ['This computer is not on a network right now, so there is no address to give you. Join a Wi-Fi network first.',
+    'الجهاز مش على شبكة دلوقتي، فمفيش عنوان أديهولك. اوصل على واي فاي الأول.'],
+  phoneFailed: ['It could not open: ', 'مقدرش يفتح: '],
+  phoneBusy: ['Working…', 'بيشتغل…'],
 };
 
 function t(key) {
@@ -345,6 +367,7 @@ function render() {
   if (state.view === 'compare') return renderCompare(view);
   if (state.view === 'saved') return renderSaved(view);
   if (state.view === 'whatsnew') return renderWhatsNew(view);
+  if (state.view === 'phone') return renderPhone(view);
 }
 
 async function renderDashboard(view) {
@@ -1487,6 +1510,115 @@ if (isIos && !standalone) {
   button.onclick = () => alert(t('iosInstall'));
 }
 
+/* --------------------------------------------------- open on your phone */
+async function renderPhone(view) {
+  view.append(el('h1', 'h1', esc(t('phoneTitle'))));
+  view.append(el('p', 'sub', esc(t('phoneLead'))));
+  const body = el('div', 'phone-body');
+  view.append(body);
+  await fillPhone(body);
+}
+
+async function fillPhone(body) {
+  body.innerHTML = '';
+  let info = { enabled: false, addresses: [], network: true, port: 0 };
+  try {
+    info = await api('/api/lan');
+  } catch (error) {
+    info = { enabled: false, addresses: [], network: true, port: 0 };
+  }
+  const arabic = state.lang === 'ar';
+  const primary = (info.addresses || [])[0] || null;
+
+  if (!info.enabled) {
+    body.append(el('p', 'phone-state', esc(t('phoneOffLine'))));
+    if (info.network === false) {
+      body.append(el('p', 'phone-note', esc(t('phoneNoNetwork'))));
+    }
+    const open = el('button', 'primary', esc(t('phoneOpen')));
+    open.onclick = async () => {
+      open.disabled = true;
+      open.textContent = t('phoneOpening');
+      try {
+        await api('/api/lan/toggle', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: true }),
+        });
+      } catch (error) {
+        body.append(el('p', 'phone-error', esc(t('phoneFailed') + error.message)));
+      }
+      await fillPhone(body);
+    };
+    const openRow = el('div', 'phone-actions');
+    openRow.append(open);
+    body.append(openRow);
+  } else if (primary) {
+    const card = el('div', 'phone-card');
+    card.append(el('div', 'phone-label', esc(t('phoneType'))));
+    const line = el('div', 'phone-line');
+    const field = document.createElement('input');
+    field.className = 'phone-url';
+    field.type = 'text';
+    field.readOnly = true;
+    field.value = primary.url;
+    field.onclick = () => field.select();
+    line.append(field);
+    const copy = el('button', 'ghost small', esc(t('phoneCopy')));
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(primary.url);
+      } catch (error) {
+        field.select();
+        try { document.execCommand('copy'); } catch (ignored) {}
+      }
+      copy.textContent = t('phoneCopied');
+      setTimeout(() => { copy.textContent = t('phoneCopy'); }, 2000);
+    };
+    line.append(copy);
+    card.append(line);
+    card.append(el('div', 'phone-label', esc(t('phoneOrScan'))));
+    const code = el('img', 'phone-qr');
+    code.src = '/api/lan/qr.png?u=' + encodeURIComponent(primary.url);
+    code.alt = primary.url;
+    card.append(code);
+    body.append(card);
+
+    const others = (info.addresses || []).slice(1);
+    if (others.length) {
+      const box = el('div', 'phone-others');
+      box.append(el('div', 'phone-label', esc(t('phoneAlso'))));
+      others.forEach((item) => {
+        box.append(el('div', 'phone-alt', esc(item.url)));
+      });
+      body.append(box);
+    }
+
+    const close = el('button', 'ghost', esc(t('phoneClose')));
+    close.onclick = async () => {
+      close.disabled = true;
+      close.textContent = t('phoneClosing');
+      try {
+        await api('/api/lan/toggle', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: false }),
+        });
+      } catch (error) {
+        body.append(el('p', 'phone-error', esc(t('phoneFailed') + error.message)));
+      }
+      await fillPhone(body);
+    };
+    const closeRow = el('div', 'phone-actions');
+    closeRow.append(close);
+    body.append(closeRow);
+  }
+
+  const risk = el('div', 'phone-risk');
+  risk.append(el('b', null, arabic ? 'خلي بالك' : 'Before you turn it on'));
+  risk.append(el('span', null, esc(t('phoneRisk'))));
+  body.append(risk);
+  body.append(el('p', 'phone-note', esc(t('phoneFirewall'))));
+}
+
 /* -------------------------------------------------------------- what's new */
 function clockText(ms) {
   const when = new Date(ms || Date.now());
@@ -1668,7 +1800,7 @@ api('/api/stats').then((stats) => {
   const query = (params.get('q') || '').trim();
   const wanted = (params.get('view') || '').trim();
   const screens = ['dashboard', 'search', 'systems', 'system', 'library',
-    'compare', 'saved', 'whatsnew'];
+    'compare', 'saved', 'whatsnew', 'phone'];
   if (query) {
     state.query = query;
     $('#q').value = query;

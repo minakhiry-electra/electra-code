@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from electra import assistant
 from electra import ingest
+from electra import lan
+from electra import qr
 from electra import render
 from electra import search
 from electra import store
@@ -248,6 +250,12 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/changelog':
                 self.api_changelog()
                 return
+            if route == '/api/lan':
+                self.api_lan()
+                return
+            if route == '/api/lan/qr.png':
+                self.api_lan_qr(query)
+                return
             if route.startswith('/api/system/'):
                 self.api_system(route.rsplit('/', 1)[-1])
                 return
@@ -294,6 +302,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == '/api/update/apply':
                 self.api_update_apply()
+                return
+            if route == '/api/lan/toggle':
+                self.api_lan_toggle()
                 return
             if route == '/api/media':
                 self.api_media_add()
@@ -625,6 +636,58 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_file(row['image_path'], 'image/png')
 
+    def api_lan(self):
+        """Is the phone door open, and on which addresses?"""
+        share = getattr(Handler, 'share', None)
+        if share is None:
+            self.send_json({'enabled': False, 'addresses': [], 'network': False,
+                            'port': lan.DEFAULT_PORT})
+            return
+        payload = share.state()
+        payload['port'] = share.port
+        self.send_json(payload)
+
+    def api_lan_toggle(self):
+        """Open or close the phone door. Never remembered past this process."""
+        length = int(self.headers.get('Content-Length') or 0)
+        payload = {}
+        if length:
+            try:
+                payload = json.loads(self.rfile.read(length).decode('utf-8'))
+            except Exception:
+                payload = {}
+        share = getattr(Handler, 'share', None)
+        if share is None:
+            self.fail('this copy of the app has no phone door', 500)
+            return
+        want = bool(payload.get('enabled'))
+        if want and not share.enabled:
+            try:
+                share.start()
+            except OSError as exc:
+                self.fail('there is no network address to open: %s' % exc, 400)
+                return
+        elif not want and share.enabled:
+            share.stop()
+        answer = share.state()
+        answer['port'] = share.port
+        self.send_json(answer)
+
+    def api_lan_qr(self, query):
+        """The address as a QR code, drawn here, so no internet is involved."""
+        text = (query.get('u') or [''])[0].strip()
+        if not text or len(text) > 300 or not text.startswith(('http://',
+                                                              'https://')):
+            self.fail('that is not an address to draw', 400)
+            return
+        body = qr.png_bytes(qr.matrix(text))
+        self.send_response(200)
+        self.send_header('Content-Type', 'image/png')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
     def api_changelog(self):
         """The changelog, straight off disk: it has to work offline."""
         self.send_json({'current': __version__,
@@ -872,5 +935,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(database, files_dir, host='127.0.0.1', port=8765):
     app = App(database, files_dir)
     Handler.app = app
+    if getattr(Handler, 'share', None) is None:
+        Handler.share = lan.Share(Handler)
     httpd = ThreadingHTTPServer((host, port), Handler)
     return httpd

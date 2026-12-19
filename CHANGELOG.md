@@ -7,6 +7,15 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.3
+
+- en: A new screen, «Open on your phone»: one switch that opens the app on your own Wi-Fi, so it opens on your phone with the library as it is. It shows the address to type and a QR code the phone camera can read, and the code is drawn inside the app, so it works with no internet.
+- ar: شاشة جديدة «افتح على الموبايل»: مفتاح واحد بيفتح البرنامج على الواي فاي بتاعك، فيفتح على موبايلك ومكتبتك زي ما هي. بتوريك العنوان اللي تكتبه وكود QR تقراه كاميرا الموبايل، والكود بيترسم جوه البرنامج، فشغال من غير نت.
+- en: The switch is off every time the program starts, and turning it off closes the door at once. While it is on, anyone on the same Wi-Fi can open the app and read the library, and the screen says so before you turn it on.
+- ar: المفتاح مقفول كل ما البرنامج يفتح، ولما تقفله الباب بيتقفل في نفس اللحظة. وطول ما هو مفتوح، أي حد على نفس الواي فاي يقدر يفتح البرنامج ويقرا المكتبة، والشاشة بتقولك ده قبل ما تفتحه.
+- en: Every address the machine answers on is listed, the Wi-Fi one first, and the screen explains what Windows will ask about the firewall the first time.
+- ar: كل عنوان الجهاز بيجاوب عليه بيتعرض، وبتاع الواي فاي الأول، والشاشة بتشرح ويندوز هيسألك إيه على الفايروول أول مرة.
+
 ## 0.8.2
 
 - en: Opening this screen, or pressing its "Check again" button, now asks the repository live every time, with a timestamped request that no cache can answer. The newest release appears at the top with its notes and the update button, without restarting the app.
