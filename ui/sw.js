@@ -1,7 +1,7 @@
 /* The app shell is cached so the interface opens instantly and survives a
    dropped connection. The API is never cached: a citation that came from an
    old response is worse than no answer. */
-const CACHE = 'electra-shell-v7';
+const CACHE = 'electra-shell-v8';
 const SHELL = [
   '/', '/ui/app.css', '/ui/app.js', '/ui/icon-192.png', '/ui/icon-512.png',
   '/ui/manifest.webmanifest'

@@ -10,6 +10,7 @@ import json
 import mimetypes
 import os
 import re
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -19,12 +20,14 @@ from electra import render
 from electra import search
 from electra import store
 from electra import taxonomy
+from electra import update
 from electra import systems as systems_module
 from electra import visual
 
 from electra import __version__
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PROGRAM_ROOT = os.path.dirname(HERE)
 UI = os.path.join(os.path.dirname(HERE), 'ui')
 
 MAX_UPLOAD = 400 * 1024 * 1024
@@ -197,6 +200,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/insights':
                 self.api_insights()
                 return
+            if route == '/api/update':
+                self.api_update()
+                return
             if route.startswith('/api/system/'):
                 self.api_system(route.rsplit('/', 1)[-1])
                 return
@@ -240,6 +246,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == '/api/ask':
                 self.api_ask()
+                return
+            if route == '/api/update/apply':
+                self.api_update_apply()
                 return
             if route == '/api/media':
                 self.api_media_add()
@@ -570,6 +579,43 @@ class Handler(BaseHTTPRequestHandler):
             self.fail('no image for that saved item', 404)
             return
         self.send_file(row['image_path'], 'image/png')
+
+    def api_update(self):
+        """Is there a newer release? Cached, so a busy day is one request."""
+        now = time.time()
+        cached = getattr(Handler, '_update_cache', None)
+        if cached and now - cached[0] < 1800:
+            self.send_json(cached[1])
+            return
+        result = update.check(__version__)
+        Handler._update_cache = (now, result)
+        self.send_json(result)
+
+    def api_update_apply(self):
+        length = int(self.headers.get('Content-Length') or 0)
+        payload = {}
+        if length:
+            try:
+                payload = json.loads(self.rfile.read(length).decode('utf-8'))
+            except Exception:
+                payload = {}
+        result = update.check(__version__)
+        if not result.get('available'):
+            self.send_json({'updated': False, 'reason': 'already current',
+                            'version': __version__})
+            return
+        try:
+            written = update.apply(result['zip'], PROGRAM_ROOT)
+        except Exception as exc:
+            self.fail('the update could not be applied: %s' % exc, 500)
+            return
+        Handler._update_cache = None
+        self.send_json({'updated': True, 'from': __version__,
+                        'to': result['version'],
+                        'files': len(written['written']),
+                        'restarting': True})
+        if payload.get('restart', True):
+            update.restart()
 
     def api_insights(self):
         connection = self.app.connection()

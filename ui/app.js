@@ -181,6 +181,11 @@ const STRINGS = {
   duplicateNote: ['already in the library', 'موجود في المكتبة أصلاً'],
   uploadingFile: ['Indexing', 'بيفهرس'],
   uploadFailed: ['did not index', 'ماتفهرسش'],
+  updateAvailable: ['Update available', 'فيه تحديث'],
+  updateApplying: ['Updating…', 'بيحدّث…'],
+  updateRestarting: ['Restarting the app…', 'بيعيد التشغيل…'],
+  updateFailed: ['The update did not go through: ', 'التحديث ماجاش: '],
+  updateCurrent: ['Up to date', 'آخر نسخة'],
   ocrMissing: ['Tesseract is not installed, so scanned PDFs cannot be read. It is a free install, and the app uses it automatically once it is there.',
     'Tesseract مش متسطب، فملفات السكان مش هتتقرا. تنزيله مجاني، والبرنامج بيستخدمه لوحده أول ما يتسطب.'],
   readyToIndex: ['file(s) ready — press Upload and index.', 'ملف جاهز — دوس Upload and index.'],
@@ -1463,6 +1468,48 @@ if (isIos && !standalone) {
   button.onclick = () => alert(t('iosInstall'));
 }
 
+/* ---------------------------------------------------------------- updates */
+async function checkForUpdate() {
+  try {
+    const info = await api('/api/update');
+    if (!info.available) return;
+    const button = $('#update-chip');
+    button.classList.remove('hidden');
+    button.textContent = t('updateAvailable') + ' ' + info.version;
+    button.onclick = async () => {
+      button.textContent = t('updateApplying');
+      button.disabled = true;
+      try {
+        await api('/api/update/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ restart: true }),
+        });
+        button.textContent = t('updateRestarting');
+        // the server restarts itself; wait for it to answer, then reload
+        let tries = 0;
+        const wait = setInterval(async () => {
+          tries += 1;
+          try {
+            const stats = await api('/api/stats');
+            if (stats && stats.version) {
+              clearInterval(wait);
+              window.location.reload();
+            }
+          } catch (error) {
+            if (tries > 40) { clearInterval(wait); window.location.reload(); }
+          }
+        }, 700);
+      } catch (error) {
+        button.textContent = t('updateFailed') + error.message;
+        button.disabled = false;
+      }
+    };
+  } catch (error) {
+    /* offline, or the repository is unreachable: the app carries on */
+  }
+}
+
 /* ------------------------------------------------------------------ boot */
 const bootParams = new URLSearchParams(window.location.search);
 if (bootParams.get('lang') === 'ar') state.lang = 'ar';
@@ -1474,6 +1521,12 @@ api('/api/stats').then((stats) => {
   state.documents = stats.documents || [];
   $('#status-text').textContent = (stats.document_count || 0) + ' · ' +
     t('localOnly');
+  const versionLine = $('#version-line');
+  if (versionLine) {
+    versionLine.textContent = 'v' + (stats.version || '') +
+      (stats.ocr ? '' : ' · OCR off');
+  }
+  checkForUpdate();
   const params = bootParams;
   const query = (params.get('q') || '').trim();
   const wanted = (params.get('view') || '').trim();
