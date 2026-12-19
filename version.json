@@ -1,5 +1,5 @@
 {
-  "version": "0.8.6",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.6/ElectraCode-0.8.6.zip",
-  "notes": "ELECTRA CODE 0.8.6 - a one-sided row now says \"no matching indexed clause found\" and names the code, instead of claiming the other code is silent. Rows both codes fill say \"possible matches, verify scope and exceptions at the cited pages\".\nالسطر اللي من ناحية واحدة بقى مكتوب فيه \"مفيش بند مطابق في المكتبة\" وبيسمّي الكود، مش بيقول إن الكود التاني ساكت. والسطور اللي الكودين فيها بتقول \"مطابقة محتملة — راجع النطاق والاستثناءات في الصفحات المذكورة\"."
+  "version": "0.8.7",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.7/ElectraCode-0.8.7.zip",
+  "notes": "ELECTRA CODE 0.8.7 - the library opens in WAL with a 30 second wait, one writer at a time, uploads commit in batches, and a second copy of the program refuses instead of fighting over the file.\nالمكتبة بقت تفتح بنظام WAL وبتستنى 30 ثانية، وكاتب واحد في المرة، والرفع بيكتب على دفعات، ونسخة تانية من البرنامج بترفض بدل ما تتخانق على الملف."
 }
