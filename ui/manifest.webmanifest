@@ -1,0 +1,24 @@
+{
+  "name": "ELECTRA CODE — Electrical Standards Intelligence",
+  "short_name": "ELECTRA CODE",
+  "description": "Search the electrical code documents you own, with the clause, the edition and the printed page.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0A1120",
+  "theme_color": "#0A1120",
+  "lang": "en",
+  "dir": "auto",
+  "categories": ["productivity", "utilities", "education"],
+  "icons": [
+    {"src": "/ui/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/ui/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/ui/icon-maskable-512.png", "sizes": "512x512", "type": "image/png",
+     "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Global search", "url": "/?view=search"},
+    {"name": "Code library", "url": "/?view=library"}
+  ]
+}

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A1120">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ELECTRA CODE">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/ui/apple-touch-icon.png">
+<link rel="icon" href="/ui/icon-192.png">
+<title>ELECTRA CODE — Electrical Standards Intelligence</title>
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="mark">E</div>
+      <div>
+        <div class="brand-name">ELECTRA CODE</div>
+        <div class="brand-sub" data-i18n="brandSub">Standards Intelligence</div>
+      </div>
+    </div>
+    <nav id="nav">
+      <button data-view="dashboard" class="on"><span class="ico">▦</span><span data-i18n="navDashboard">Dashboard</span></button>
+      <button data-view="search"><span class="ico">⌕</span><span data-i18n="navSearch">Global Search</span></button>
+      <button data-view="systems"><span class="ico">⌗</span><span data-i18n="navSystems">Electrical Systems</span></button>
+      <button data-view="library"><span class="ico">▤</span><span data-i18n="navLibrary">Code Library</span></button>
+      <button data-view="compare"><span class="ico">⇄</span><span data-i18n="navCompare">Comparison</span></button>
+      <button data-view="ai"><span class="ico">✦</span><span data-i18n="navAi">ELECTRA AI</span></button>
+      <button data-view="saved"><span class="ico">★</span><span data-i18n="navSaved">Saved References</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="dot" id="status-dot"></div>
+      <span id="status-text" data-i18n="localOnly">local only</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="search-wrap">
+        <span class="search-ico">⌕</span>
+        <input id="q" type="search" autocomplete="off"
+               data-i18n-placeholder="searchPlaceholder" placeholder="Search any electrical requirement, code clause, equipment dimension, or design parameter…">
+        <kbd>Enter</kbd>
+      </div>
+      <div class="topbar-actions">
+        <button id="lang-toggle" class="ghost" title="Switch language">عربي</button>
+        <button id="btn-install" class="ghost hidden" data-i18n="installBtn">Install app</button>
+        <button id="btn-compare" class="ghost" data-i18n="compareBtn">Compare</button>
+        <button id="btn-upload" class="primary" data-i18n="uploadBtn">Upload code</button>
+      </div>
+    </header>
+
+    <section id="view" class="view"></section>
+
+    <button id="fab-ai" class="fab" title="Ask ELECTRA AI">
+      <span class="fab-ico">✦</span><span class="fab-label" data-i18n="navAi">ELECTRA AI</span>
+    </button>
+
+    <nav id="mobile-nav" class="mobile-nav">
+      <button data-view="dashboard" class="on">▦<span data-i18n="mobHome">Home</span></button>
+      <button data-view="search">⌕<span data-i18n="mobSearch">Search</span></button>
+      <button data-view="systems">⌗<span data-i18n="mobSystems">Systems</span></button>
+      <button data-view="ai">✦<span data-i18n="mobAi">AI</span></button>
+      <button data-view="saved">★<span data-i18n="mobSaved">Saved</span></button>
+    </nav>
+  </main>
+
+  <aside id="viewer" class="viewer hidden">
+    <div class="viewer-head">
+      <div>
+        <div id="v-cite" class="cite"></div>
+        <div id="v-title" class="viewer-title"></div>
+      </div>
+      <div class="viewer-actions">
+        <button id="v-star" class="ghost small" data-i18n="star" title="Star this clause">★ Star</button>
+        <button id="v-highlight" class="ghost small" data-i18n="highlightBtn" title="Highlight the selected words">Highlight</button>
+        <button id="v-note" class="ghost small" data-i18n="noteBtn" title="Write a note">Note</button>
+        <button id="v-shot" class="ghost small" data-i18n="screenshotBtn" title="Save a screenshot of this page">Screenshot</button>
+        <button id="v-close" class="ghost small">✕</button>
+      </div>
+    </div>
+    <div class="viewer-body">
+      <div id="v-text" class="clause-text"></div>
+      <div class="page-frame"><img id="v-page" alt="original page"></div>
+      <div id="v-meta" class="meta"></div>
+    </div>
+  </aside>
+
+  <aside id="ai-panel" class="ai-panel hidden">
+    <div class="ai-head">
+      <div>
+        <div class="ai-title">✦ ELECTRA AI</div>
+        <div class="ai-sub" id="ai-sub" data-i18n="aiSub">answers only from the documents in this library</div>
+      </div>
+      <button id="ai-close" class="ghost small">✕</button>
+    </div>
+    <div id="ai-body" class="ai-body">
+      <div class="ai-intro">
+        <p data-i18n="aiIntro">Ask about a requirement, a clearance, a clause, an equipment rule. Every line of the answer is the code's own wording, with its page.</p>
+        <p class="hint" data-i18n="aiIntroHint">If nothing in the library covers the question, ELECTRA AI says so instead of guessing.</p>
+      </div>
+    </div>
+    <form id="ai-form" class="ai-form">
+      <input id="ai-input" type="text" autocomplete="off"
+             data-i18n-placeholder="aiPlaceholder" placeholder="e.g. clearance in front of a panelboard, or 210.52">
+      <button class="primary" type="submit" data-i18n="ask">Ask</button>
+    </form>
+  </aside>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 data-i18n="uploadTitle">Add a code document</h2>
+      <button id="m-close" class="ghost small">✕</button>
+    </div>
+    <p class="hint" data-i18n="uploadHint">Upload PDFs you own or your company is licensed for. Select as many at once as you like, or drop them on this window.</p>
+    <form id="upload-form">
+      <div class="grid2">
+        <label><span data-i18n="filesLabel">Files</span><input type="file" name="file" accept="application/pdf" multiple required></label>
+        <label><span data-i18n="titleLabel">Title</span><input type="text" name="title" placeholder="National Electrical Code"></label>
+        <label><span data-i18n="codeNameLabel">Code name</span><input type="text" name="code_name" placeholder="NEC"></label>
+        <label><span data-i18n="editionLabel">Edition</span><input type="text" name="edition" placeholder="2023"></label>
+        <label><span data-i18n="publisherLabel">Publisher</span><input type="text" name="publisher" placeholder="NFPA"></label>
+        <label><span data-i18n="yearLabel">Year</span><input type="text" name="year" placeholder="2022"></label>
+        <label><span data-i18n="languageLabel">Language</span><input type="text" name="language" placeholder="en"></label>
+        <label><span data-i18n="sourceUrlLabel">Official source URL</span><input type="text" name="source_url" placeholder="https://"></label>
+        <label><span data-i18n="accessLabel">Access</span>
+          <select name="access_rights">
+            <option value="user-provided">User-provided licensed copy</option>
+            <option value="licensed">Licensed subscription</option>
+            <option value="official-free">Official free publication</option>
+            <option value="public-domain">Public domain</option>
+          </select>
+        </label>
+        <label><span data-i18n="confidenceLabel">Confidence</span>
+          <select name="confidence">
+            <option value="C">C — user-provided document</option>
+            <option value="A">A — verified official source</option>
+            <option value="B">B — verified licensed document</option>
+            <option value="D">D — secondary reference</option>
+          </select>
+        </label>
+      </div>
+      <div id="upload-results" class="upload-results"></div>
+      <div class="modal-foot">
+        <span id="upload-status" class="hint"></span>
+        <span class="foot-actions">
+          <button type="button" class="ghost small hidden" id="upload-retry" data-i18n="retryFailed">Retry the failed ones</button>
+          <button type="submit" class="primary" id="upload-go" data-i18n="uploadGo">Upload and index</button>
+        </span>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="note-dialog" class="modal hidden">
+  <div class="modal-card narrow">
+    <div class="modal-head">
+      <h2 id="note-heading">Note</h2>
+      <button id="note-close" class="ghost small">✕</button>
+    </div>
+    <p class="hint" id="note-quote"></p>
+    <textarea id="note-text" rows="6" data-i18n-placeholder="notePlaceholder" placeholder="What is this clause for?"></textarea>
+    <div class="modal-foot">
+      <span class="hint" data-i18n="noteHint">Saved with its clause and page, so you can come back to it any time.</span>
+      <button id="note-save" class="primary" data-i18n="saveNote">Save note</button>
+    </div>
+  </div>
+</div>
+
+<script src="/ui/app.js"></script>
+</body>
+</html>
