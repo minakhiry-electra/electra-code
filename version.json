@@ -1,5 +1,5 @@
 {
-  "version": "0.8.8",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.8/ElectraCode-0.8.8.zip",
-  "notes": "ELECTRA CODE 0.8.8 - many files at once in a queue, a real progress bar per file with its stage and counts, indexing off the request thread, per-file retry, and the queue survives a page refresh.\nعشر ملفات مرة واحدة في طابور، وشريط تقدم حقيقي لكل ملف بمرحلته وأرقامه، والفهرسة برة الطلب، وإعادة محاولة لكل ملف لوحده، والطابور بيفضل موجود لو حدّثت الصفحة."
+  "version": "0.8.9",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.9/ElectraCode-0.8.9.zip",
+  "notes": "ELECTRA CODE 0.8.9 - the parser reads real code numbering (a number on its own line, a long sentence after the number, lettered and roman sub-items), tables are findings of their own, unattributed text is its own block, unit conversions are never values, and a row with nothing comparable says so.\nالقارئ بقى يفهم ترقيم الكود الحقيقي، والجداول بقت بنود لوحدها، والنص اللي ملوش بند بقى بلوك لوحده، وتحويل الوحدة مبقاش قيمة، والسطر اللي مفيش فيه حاجة تتقارن بيقول كده."
 }
