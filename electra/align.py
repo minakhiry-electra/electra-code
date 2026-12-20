@@ -33,6 +33,7 @@ import re
 from electra import assistant
 from electra import store
 from electra import systems
+from electra import tables
 from electra import taxonomy
 
 # words that carry no topic, so they must not decide one
@@ -196,29 +197,67 @@ def _level_rank(level):
     return {1: 0, 2: 1, 3: 2, 4: 3}.get(level, 0)
 
 
-def _item(row, saved, tables=None):
+TABLE_REF = re.compile(r'\bTable\s+([A-Za-z]?[- ]?[0-9]+(?:[.\-][0-9]+)*[A-Za-z]?)')
+
+
+def table_key(name):
+    """Table K-1, K1 and K 1 are the same table."""
+    return re.sub(r'[^a-z0-9]', u'', (name or u'').lower())
+
+
+def _lookups(snippet, tables_here, children=()):
+    """What the tables this clause cites say about this clause.
+
+    A clause that says "not less than indicated in Table K-1" carries no
+    distance of its own. The distance is in the table, under a row and a
+    condition, so the table is read and only the rows and conditions that
+    apply are carried - never the whole table flattened to bare numbers.
+    A clause that names no table but whose own sub-clause does ("shall comply
+    with the following dimensions" followed by "may not be less than indicated
+    in Table S-1") is followed one level down, and the sub-clause is named.
+    """
+    found = []
+    seen = set()
+
+    def take(name, text, via=u'', scope=u''):
+        key = table_key(name)
+        entry = (tables_here or {}).get(key)
+        if not entry or key in seen:
+            return False
+        seen.add(key)
+        lookup = tables.lookup(entry['parsed'],
+                               (scope + u' ' + text).strip())
+        lookup.update({'table': name.strip(),
+                       'citation': entry['citation'],
+                       'clause_id': entry['clause_id'],
+                       'page_id': entry.get('page_id'),
+                       'via': via})
+        found.append(lookup)
+        return True
+
+    for name in TABLE_REF.findall(snippet):
+        take(name, snippet)
+    if not found:
+        for child in children:
+            for name in TABLE_REF.findall(child.get('body') or u''):
+                if take(name, child.get('body') or u'',
+                        child.get('number') or u'', snippet):
+                    break
+            if found:
+                break
+    return found
+
+
+def _item(row, saved, tables=None, children=()):
     snippet = row.get('body') or row.get('page_text') or u''
     snippet = re.sub(r'\s+', u' ', snippet).strip()
     short = snippet[:400] + (u' …' if len(snippet) > 400 else u'')
     citation = search_citation(row)
     values = assistant.extract_values(snippet)
-    # a clause that says "not less than indicated in Table S-1" carries no
-    # number of its own: the requirement is in the table, so the table's values
-    # and its citation come with the clause that points at it
-    table_notes = []
-    for name in re.findall(r'\bTable\s+([A-Za-z]?[- ]?[0-9]+(?:[.\-][0-9]+)*[A-Za-z]?)',
-                           snippet):
-        found = (tables or {}).get(name.strip())
-        if not found or any(note['table'] == name.strip()
-                            for note in table_notes):
-            continue
-        for entry in found['values']:
-            if entry not in values:
-                values.append(entry)
-        table_notes.append({'table': name.strip(),
-                            'citation': found['citation'],
-                            'clause_id': found['clause_id'],
-                            'page_id': found['page_id']})
+    # the numbers a cited table holds for this clause travel as their own
+    # finding, with their row, condition, unit and notes: they are not values
+    # the clause states, and they are never flattened into a bare number
+    lookups = _lookups(snippet, tables, children)
     return {
         'clause_id': row['clause_id'],
         'document_id': row['document_id'],
@@ -233,7 +272,7 @@ def _item(row, saved, tables=None):
         'pdf_index': row.get('pdf_index'),
         'printed_label': row.get('printed_label') or u'',
         'values': values,
-        'tables': table_notes,
+        'tables': lookups,
         'saved': row['clause_id'] in saved,
     }
 
@@ -296,18 +335,46 @@ def build(connection, per_side=MAX_PER_SIDE, document_ids=None):
     rows = [row for row in clauses(connection)
             if not document_ids or row['document_id'] in keep]
     tables_by_document = {}
-    for row in rows:
+    consumed = set()
+    for index, row in enumerate(rows):
         if (row.get('kind') or '') != 'table':
             continue
-        entry = {'values': assistant.extract_values(row.get('body') or u''),
-                 'citation': search_citation(row),
-                 'clause_id': row['clause_id'],
-                 'page_id': row.get('page_id')}
+        # a table's notes can spill past its own block: the lines that follow
+        # it with no number of their own still belong to it, and a condition
+        # cut in half reads as a condition with no definition
+        continuations = []
+        for following in rows[index + 1:]:
+            if following['document_id'] != row['document_id']:
+                break
+            if (following.get('kind') or u'') != 'block':
+                break
+            continuations.append(following.get('body') or u'')
+        parsed = tables.parse(row.get('body') or u'', continuations)
+        consumed.update(id(block) for block in rows[index + 1:
+                                                     index + 1 + len(continuations)])
         number = row.get('number') or u''
         bare = re.sub(r'^(?:Table|Figure|جدول|شكل)\s+', u'', number).strip()
-        for key in set([number, bare, number.replace(u'Table ', u'').strip()]):
-            if key:
-                tables_by_document.setdefault(row['document_id'], {})[key] = entry
+        entry = {'parsed': parsed,
+                 'citation': search_citation(row),
+                 'clause_id': row['clause_id'],
+                 'page_id': row.get('page_id'),
+                 'number': bare,
+                 'continuations': continuations}
+        here = tables_by_document.setdefault(row['document_id'], {})
+        key = table_key(bare)
+        # the same table number twice (a caption misread on a later page) must
+        # not replace the table that was actually read
+        if key and (key not in here
+                    or len(parsed.get('rows') or []) >
+                    len(here[key]['parsed'].get('rows') or [])):
+            here[key] = entry
+
+    children_by_document = {}
+    for row in rows:
+        number = row.get('number') or u''
+        if not number or (row.get('kind') or u'') not in ('clause', u'block'):
+            continue
+        children_by_document.setdefault(row['document_id'], []).append(row)
 
     placed = 0
     headings = 0
@@ -322,6 +389,8 @@ def build(connection, per_side=MAX_PER_SIDE, document_ids=None):
             areas = systems.classify(row.get('title') or u'',
                                      row.get('body') or u'')
         if not areas:
+            if id(row) in consumed:
+                continue          # it is a table's footnote, shown with it
             unplaced.setdefault(row['document_id'], []).append(row)
             continue
         placed += 1
@@ -345,11 +414,12 @@ def build(connection, per_side=MAX_PER_SIDE, document_ids=None):
         if splits:
             for topic_index, members in groups.items():
                 out_rows.append(_row(area_key, topic_index, members, doc_ids,
-                                     per_side, saved))
+                                     per_side, saved, None,
+                                     children_by_document))
         else:
             flat = [pair for members in groups.values() for pair in members]
             out_rows.append(_row(area_key, -1, flat, doc_ids, per_side, saved,
-                     tables_by_document))
+                     tables_by_document, children_by_document))
 
     out_rows.sort(key=lambda row: (
         0 if row['status'] == 'differ' else 1 if row['status'] == 'gap' else 2,
@@ -391,8 +461,8 @@ def build(connection, per_side=MAX_PER_SIDE, document_ids=None):
                          if item['id'] == document_id), {})
         samples = [{'number': entry.get('number') or u'',
                     'title': entry.get('title') or u'',
-                    'snippet': re.sub(r'\s+', u' ',
-                                      entry.get('body') or u'')[:160],
+                    'snippet': re.sub(r'\s+', u' ', strip_conversions(
+                        entry.get('body') or u''))[:160],
                     'citation': search_citation(entry),
                     'clause_id': entry['clause_id'],
                     'page_id': entry.get('page_id')}
@@ -432,14 +502,39 @@ def build(connection, per_side=MAX_PER_SIDE, document_ids=None):
     }
 
 
+CONVERSION_SENTENCE = re.compile(
+    r'[^.]*?(?:=\s*\d+(?:[.,]\d+)?\s*(?:mm|cm|m|ft|in|inch|inches)\b'
+    r'|one\s+(?:foot|metre|meter|inch)\s*=)[^.]*\.?', re.IGNORECASE)
+
+
+def strip_conversions(text):
+    """A unit conversion is a note about units, never a requirement."""
+    return re.sub(r'\s+', u' ', CONVERSION_SENTENCE.sub(u' ', text or u'')).strip()
+
+
 def _words(text):
     """The words that carry meaning, lowercased."""
     return set(word for word in re.findall(r'[A-Za-z]{4,}', (text or u'').lower())
                if word not in STOP)
 
 
+def _children(children_by_document, document_id, number):
+    """The clauses directly under this one: one more (x) segment, no deeper."""
+    if not number:
+        return []
+    found = []
+    for row in (children_by_document or {}).get(document_id, []):
+        other = row.get('number') or u''
+        if not other.startswith(number):
+            continue
+        rest = other[len(number):].strip()
+        if re.match(r'^\([A-Za-z0-9]{1,6}\)$', rest):
+            found.append(row)
+    return found
+
+
 def _row(area_key, topic_index, members, doc_ids, per_side, saved,
-         tables_by_document=None):
+         tables_by_document=None, children_by_document=None):
     """One aligned requirement, built from the clauses filed under it."""
     by_doc = {}
     for row, topic_label in members:
@@ -509,14 +604,20 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
         chosen = []
         for row, label in entries[:per_side]:
             item = _item(row, saved,
-                         (tables_by_document or {}).get(row['document_id']))
+                         (tables_by_document or {}).get(row['document_id']),
+                         _children(children_by_document, row['document_id'],
+                                   row.get('number')))
             item['topic'] = label
             chosen.append(item)
         cells[document_id] = chosen
         present.append(document_id)
     missing = [document_id for document_id in doc_ids
                if document_id not in by_doc]
-    differences = _differences(cells, present, doc_ids)
+    table_findings = _table_findings(cells, doc_ids)
+    table_differences = [entry for entry in table_findings
+                         if not entry['agree']]
+    differences = _differences(cells, present, doc_ids) + table_differences
+    stated = [entry for entry in table_findings if entry['conditions_stated']]
     with_values = [document_id for document_id, items in cells.items()
                    if any(item['values'] for item in items)]
     if missing:
@@ -526,6 +627,11 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
     elif len(with_values) == 1:
         # one code states numbers and the other states none: that is not
         # agreement, it is a comparison that could not be made
+        status = 'unrated'
+    elif table_findings and not stated:
+        # the tables agree row by row and condition by condition, but neither
+        # clause says which condition it is under: showing the numbers is a
+        # finding, calling it agreement is a guess
         status = 'unrated'
     else:
         status = 'same'
@@ -541,10 +647,157 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
         'basis': ('no_matching_indexed_clause' if missing
                   else 'possible_match'),
         'cells': cells,
+        'tables': table_findings,
+        'table_reason': ('tables_agree_condition_not_stated'
+                         if table_findings and not stated
+                         else u''),
         'missing': missing,
         'differences': differences,
         'clause_count': len(members),
     }
+
+
+def _condition_map(left_conditions, right_conditions):
+    """Pair two codes' table conditions by what their definitions say.
+
+    Letters are not evidence: one code's Condition A can be another's (c). The
+    pairing is made on the words of the definition itself, and a pair that is
+    not clearly the same condition is left out rather than forced.
+    """
+    pairs = []
+    for left in left_conditions or []:
+        own = tables.condition_words(left.get('text'))
+        if not own:
+            continue
+        best = (None, 0.0)
+        for right in right_conditions or []:
+            theirs = tables.condition_words(right.get('text'))
+            if not theirs:
+                continue
+            shared = own & theirs
+            if len(shared) < 3:
+                continue
+            share = float(len(shared)) / float(len(own | theirs))
+            if share > best[1]:
+                best = (right.get('label'), share)
+        if best[0] and best[1] >= 0.6:
+            pairs.append((left.get('label'), best[0]))
+    return pairs
+
+
+def _table_findings(cells, doc_ids):
+    """Compare table cells only where the row and the condition are the same."""
+    per_document = {}
+    for document_id, items in cells.items():
+        for item in items:
+            for lookup in item.get('tables') or []:
+                if not lookup.get('rows'):
+                    continue
+                per_document.setdefault(document_id, []).append(lookup)
+    if len(per_document) < 2:
+        return []
+    findings = []
+    for index, left_id in enumerate(doc_ids):
+        for right_id in doc_ids[index + 1:]:
+            for left in per_document.get(left_id, []):
+                for right in per_document.get(right_id, []):
+                    findings.extend(_compare_tables(left, right, left_id,
+                                                    right_id))
+    return findings
+
+
+def _compare_tables(left, right, left_id, right_id):
+    """One finding per shared row and paired condition."""
+    pairs = _condition_map(left.get('conditions') or [],
+                           right.get('conditions') or [])
+    if left.get('condition'):
+        pairs = [pair for pair in pairs if pair[0] == left['condition']]
+    if right.get('condition'):
+        pairs = [pair for pair in pairs if pair[1] == right['condition']]
+    left_rows = {row['label']: row for row in left.get('rows') or []}
+    right_rows = {row['label']: row for row in right.get('rows') or []}
+    stated = bool(left.get('condition')) and bool(right.get('condition'))
+    findings = []
+    for label in sorted(set(left_rows) & set(right_rows)):
+        for left_label, right_label in pairs:
+            left_cells = [cell for cell in left_rows[label]['cells']
+                          if cell['condition'] == left_label]
+            right_cells = [cell for cell in right_rows[label]['cells']
+                           if cell['condition'] == right_label]
+            if not left_cells or not right_cells:
+                continue
+            # compare in a unit both codes printed when there is one: 3 ft and
+            # 3.0 ft are the same requirement, while 3 ft and 0.9 m differ by
+            # rounding and would read as a disagreement that is not there
+            agree, basis = _cell_agreement(left_cells, right_cells)
+            if agree is None:
+                continue
+            findings.append({
+                'basis': 'table',
+                'row': label,
+                'conditions': [left_label, right_label],
+                'tables': {str(left_id): left.get('table'),
+                           str(right_id): right.get('table')},
+                'via': {str(left_id): left.get('via') or u'',
+                        str(right_id): right.get('via') or u''},
+                'values': {str(left_id): [cell['raw'] for cell in left_cells],
+                           str(right_id): [cell['raw'] for cell in right_cells]},
+                'units': {str(left_id): sorted(set(cell['unit'] for cell
+                                                   in left_cells)),
+                          str(right_id): sorted(set(cell['unit'] for cell
+                                                    in right_cells))},
+                'footnotes': {str(left_id): sorted(set(cell['footnote']
+                                                       for cell in left_cells
+                                                       if cell['footnote'])),
+                              str(right_id): sorted(set(cell['footnote']
+                                                        for cell in right_cells
+                                                        if cell['footnote']))},
+                'agree': agree,
+                'unit': basis,
+                'conditions_stated': stated,
+                'documents': [left_id, right_id],
+            })
+    return findings
+
+
+def _cell_agreement(left_cells, right_cells):
+    """Do these two cells state the same requirement?
+
+    First in a unit both codes printed (3 ft against 3.0 ft), because a table
+    that prints feet in one book and both units in the other is answering the
+    same question twice. Only when no unit is shared does the comparison fall
+    back to a conversion, and then with the rounding a printed table allows.
+    """
+    left_units = {}
+    for cell in left_cells:
+        if cell.get('value') is not None and cell.get('unit'):
+            left_units.setdefault(cell['unit'], cell['value'])
+    right_units = {}
+    for cell in right_cells:
+        if cell.get('value') is not None and cell.get('unit'):
+            right_units.setdefault(cell['unit'], cell['value'])
+    shared = [unit for unit in left_units if unit in right_units]
+    if shared:
+        unit = sorted(shared, key=lambda name: (name != 'ft', name))[0]
+        same = abs(float(left_units[unit]) - float(right_units[unit])) < 1e-6
+        return same, unit
+    for left_unit, left_value in left_units.items():
+        family, left_factor = family_of(left_unit)
+        if left_factor is None:
+            continue
+        for right_unit, right_value in right_units.items():
+            right_family, right_factor = family_of(right_unit)
+            if right_family != family or right_factor is None:
+                continue
+            left_base = float(left_value) * left_factor
+            right_base = float(right_value) * right_factor
+            if left_base == 0 and right_base == 0:
+                return True, family
+            biggest = max(abs(left_base), abs(right_base))
+            if abs(left_base - right_base) / biggest <= 0.02:
+                return True, family
+            return False, family
+    return None, u''
 
 
 def _differences(cells, present, doc_ids):

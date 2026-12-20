@@ -258,6 +258,41 @@ def _cells(text):
     return [part.strip() for part in parts if part.strip()]
 
 
+def _has_grid(rows):
+    """Is there a table under this caption, or only a line that looks like one?
+
+    A real grid prints at least one row of two or more cells. A sentence that
+    begins with a table's number has no rows at all, and calling it a table
+    gives the library two tables with one number and a caption that is really
+    the tail of the sentence above it.
+    """
+    for row in rows or []:
+        cells = [cell for cell in _cells(row) if cell.strip()]
+        if len(cells) >= 2:
+            return True
+        # a table flattened into one line still shows a range and its cells:
+        # "0-150 3 3 3" is a row of a grid even when nothing separates it,
+        # and so is "601-7,500 8 feet 6 inches" with the unit written out
+        probe = re.sub(r'<sup>.*?</sup>', u'', row or u'').replace('---', ' ')
+        if re.search(r'\d[\d,]*\s*[-\u2013]\s*\d[\d,]*\s+\d', probe):
+            return True
+        if re.search(r'\d[\d,]*\s*[-\u2013]\s*\d[\d,]*\s+(?:\d\s+)?'
+                     r'(?:feet|foot|ft|m|mm|in|inch|inches)\b', probe,
+                     re.IGNORECASE):
+            return True
+        # the other printed shapes of a row: "601 to 2,500", "Above 75kV",
+        # "9001 V-25 kV". Each names a band, which is what a table row is
+        if re.search(r'\b\d[\d,]*\s+to\s+\d[\d,]*', probe):
+            return True
+        if re.search(r'\b(?:above|over|below|up\s+to)\s+\d[\d,]*\s*(?:kv|v)\b',
+                     probe, re.IGNORECASE):
+            return True
+        if re.search(r'\d[\d,]*\s*(?:kv|v)\s*[-\u2013]\s*\d[\d,]*', probe,
+                     re.IGNORECASE):
+            return True
+    return False
+
+
 def _table_values(caption, header, rows):
     """Numbers from a table's cells, with the unit its header states."""
     values = []
@@ -329,6 +364,16 @@ def find_clauses(lines, skip=()):
                     break
                 if not following.strip():
                     if rows or body_lines:
+                        # a table's note can run past the end of its block: keep
+                        # reading while the last note has not finished a
+                        # sentence, so a condition's definition and the SI
+                        # conversion under it stay with the table
+                        last = (footnotes[-1] if footnotes
+                                else (body_lines[-1] if body_lines else u''))
+                        if last.strip() and not re.search(r'[.:;)]\s*$',
+                                                         last.strip()):
+                            cursor += 1
+                            continue
                         break
                     cursor += 1
                     continue
@@ -338,11 +383,20 @@ def find_clauses(lines, skip=()):
                     rows.append(following)
                 body_lines.append(following)
                 cursor += 1
-            entries.append({'position': position, 'number': number,
-                            'title': title, 'kind': 'table',
-                            'body_lines': body_lines,
-                            'rows': rows, 'footnotes': footnotes,
-                            'box': box})
+            if _has_grid(rows):
+                entries.append({'position': position, 'number': number,
+                                'title': title, 'kind': 'table',
+                                'body_lines': body_lines,
+                                'rows': rows, 'footnotes': footnotes,
+                                'box': box})
+            else:
+                # a caption with no grid under it is a line of text that
+                # happens to start like a table, not a table: it becomes text
+                # with its page instead of a second table with the same number
+                entries.append({'position': position, 'number': '',
+                                'title': '', 'kind': 'block',
+                                'body_lines': [text] + body_lines,
+                                'box': box})
             position = cursor
             continue
         heading = _heading(text)
