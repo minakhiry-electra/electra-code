@@ -1,0 +1,216 @@
+# -*- coding: utf-8 -*-
+"""A cited table: does the comparison carry the right cell, or any cell at all?
+
+Two codes say "not less than indicated in Table X-1" and state no distance of
+their own. The distance is in the table, under a row (a voltage band) and a
+condition (which side of the working space is live, which is grounded). Getting
+that wrong is worse than saying nothing: a cell taken from the wrong column
+reads as a real requirement.
+
+So the checks here are about the reader keeping its place: the row it picks, the
+condition it matches, the notes it keeps, and the lookups it refuses to make.
+The tables below are written for this test, in the flattened shape a PDF text
+extractor produces, not copied from any code.
+"""
+
+import os
+import sys
+import tempfile
+
+import harness
+from harness import check, equal, finish, section
+
+try:
+    import pymupdf
+except ImportError:
+    import fitz as pymupdf
+
+from electra import align, ingest, store, tables
+
+BANNER = 'TEST DATA - written for this test, not a real code'
+
+TABLE_ONE = (
+    'Table X-1 Nominal voltage to ground --- --- --- --- Minimum clear '
+    'distance for conditions<sup>1</sup> (a) (b) (c) Feet<sup>2</sup> '
+    'Feet<sup>2</sup> Feet<sup>2</sup> 0-150 3 3 3 151-600 3 3\u00bd 4 '
+    '<sup>1</sup> Conditions (a), (b), and (c) are as follows: (a) Exposed '
+    'live parts on one side and no live or grounded parts on the other side. '
+    '(b) Exposed live parts on one side and grounded parts on the other side. '
+    '(c) Exposed live parts on both sides of the working space. '
+    '<sup>2</sup> Note: For International System of Units (SI): one foot = '
+    '0.3048m.'
+)
+
+TABLE_TWO = (
+    'Table Y-1 Nominal voltage to ground Minimum clear distance for '
+    'condition<sup>2</sup><sup>3</sup> --- --- --- --- --- --- --- Condition '
+    'A Condition B Condition C m ft m ft m ft 0-150 <sup>1</sup>0.9 '
+    '<sup>1</sup>3.0 <sup>1</sup>0.9 <sup>1</sup>3.0 0.9 3.0 151-600 '
+    '<sup>1</sup>0.9 <sup>1</sup>3.0 1.0 3.5 1.2 4.0 Notes to Table Y-1: '
+    '1. Minimum clear distances may be 0.7 m (2.5 ft) for installations built '
+    'before the first of the year. 2. Conditions A, B, and C are as follows: '
+    'Condition A - Exposed live parts on one side and no live or grounded '
+    'parts on the other side. Condition B - Exposed live parts on one side and '
+    'grounded parts on the other side. Condition C - Exposed live parts on '
+    'both sides of the working space. 3. Working space is not required in back '
+    'of assemblies where there are no adjustable parts on the back.'
+)
+
+
+section('a table is read as rows, conditions and notes')
+one = tables.parse(TABLE_ONE)
+check('the table was read', one['ok'], one.get('reason'))
+equal('two rows', [row['label'] for row in one['rows']], ['0-150', '151-600'])
+equal('three conditions, in print order',
+      [column['condition'] for column in one['columns']], ['a', 'b', 'c'])
+equal('every column keeps its unit',
+      sorted(set(column['unit'] for column in one['columns'])), ['ft'])
+equal('a fraction is read as printed',
+      [cell['value'] for cell in one['rows'][1]['cells']], [3.0, 3.5, 4.0])
+equal('the fraction keeps its printed form',
+      [cell['raw'] for cell in one['rows'][1]['cells']], ['3', '3\u00bd', '4'])
+check('each condition keeps the sentence that defines it',
+      all(len(condition['text']) > 20 for condition in one['conditions']),
+      [(condition['label'], condition['text']) for condition in one['conditions']])
+equal('the conversion note is named as one',
+      [note['number'] for note in one['conversions']], ['2'])
+check('and it is never a value',
+      not any('0.3048' in (cell['raw'] or '')
+              for row in one['rows'] for cell in row['cells']))
+
+section('two units over one condition line up as two columns')
+two = tables.parse(TABLE_TWO)
+check('the table was read', two['ok'], two.get('reason'))
+equal('six columns', len(two['columns']), 6)
+equal('each condition carries its metre and its foot',
+      [(column['condition'], column['unit']) for column in two['columns']],
+      [('A', 'm'), ('A', 'ft'), ('B', 'm'), ('B', 'ft'), ('C', 'm'), ('C', 'ft')])
+equal('a marker printed on the cell stays on the cell',
+      [cell['footnote'] for cell in two['rows'][0]['cells']],
+      ['1', '1', '1', '1', None, None])
+equal('the last row is read to its own last cell',
+      [cell['value'] for cell in two['rows'][1]['cells']],
+      [0.9, 3.0, 1.0, 3.5, 1.2, 4.0])
+equal('the notes are numbered in order',
+      [note['number'] for note in two['notes']], ['1', '2', '3'])
+check('a note about a smaller distance is kept as a note, not as a row',
+      any('0.7 m' in note['text'] for note in two['notes']))
+
+section('a caption with no grid under it is not a table')
+fragment = tables.parse('enclosure front or opening, if they are enclosed.')
+equal('nothing is read from it', fragment['ok'], False)
+equal('and it says why', fragment['reason'], 'no_rows')
+
+section('a lookup answers only what the clause supports')
+cited = ('The distance to live parts operating at 600 volts or less shall not '
+         'be less than indicated in Table X-1.')
+found = tables.lookup(one, cited)
+equal('the rows that cover the clause are carried',
+      [row['label'] for row in found['rows']], ['0-150', '151-600'])
+equal('the voltage came from the clause', found['scope_from'], 'clause')
+equal('no condition is claimed when the clause names none',
+      found['condition'], None)
+equal('and it says so', found['reason'], 'clause_names_no_condition')
+
+stated = ('Where there are exposed live parts on one side and grounded parts on '
+          'the other side, at 400 volts, the distance shall not be less than '
+          'indicated in Table X-1.')
+named = tables.lookup(one, stated)
+equal('a clause that names a condition gets that condition', named['condition'], 'b')
+equal('and only the row its voltage falls in',
+      [row['label'] for row in named['rows']], ['151-600'])
+
+silent = ('The depth of the working space shall not be less than indicated in '
+          'Table X-1.')
+quiet = tables.lookup(one, silent)
+equal('a clause that states no voltage still carries the table',
+      len(quiet['rows']), 2)
+equal('but the rows are said to come from the table', quiet['scope_from'], 'table')
+equal('and the reason is the clause, not the table',
+      quiet['reason'], 'clause_states_no_voltage')
+
+
+def wrap(text, width=200):
+    """A page is written in lines that fit the margin; so is this one."""
+    words = text.split()
+    lines = []
+    line = u''
+    for word in words:
+        if line and len(line) + 1 + len(word) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = (line + u' ' + word).strip()
+    if line:
+        lines.append(line)
+    return lines
+
+
+def build(path, lines):
+    document = pymupdf.open()
+    page = document.new_page(width=1400, height=2400)
+    page.insert_text((40, 40), BANNER, fontsize=9, color=(0.7, 0, 0))
+    y = 80
+    for text in lines:
+        for piece in wrap(text):
+            page.insert_text((40, y), piece, fontsize=10)
+            y += 18
+    document.save(path)
+    document.close()
+    return path
+
+
+folder = tempfile.mkdtemp(prefix='electra-tables-')
+connection = store.connect(os.path.join(folder, 'library.db'))
+ingest.ingest(connection, build(os.path.join(folder, 'one.pdf'), [
+    'Section 300.1 Working clearances',
+    'The distance shall not be less than indicated in Table X-1 at 400 volts.',
+    'Table X-1',
+    TABLE_ONE.split('Table X-1 ', 1)[1],
+]), title='Standard One (test data)', code_name='STD-ONE', edition='2026',
+    publisher='Test', confidence='C')
+ingest.ingest(connection, build(os.path.join(folder, 'two.pdf'), [
+    'Clause 9.1 Working clearances',
+    'The distance shall not be less than indicated in Table Y-1 at 400 volts.',
+    'Table Y-1',
+    TABLE_TWO.split('Table Y-1 ', 1)[1],
+]), title='Standard Two (test data)', code_name='STD-TWO', edition='2024',
+    publisher='Test', confidence='C')
+
+result = align.build(connection)
+row = None
+for candidate in result['rows']:
+    if candidate['tables']:
+        row = candidate
+        break
+
+section('the comparison carries the cells, not a bare number')
+check('a row carries table findings', row is not None,
+      [entry['area'] for entry in result['rows']])
+if row is not None:
+    pairs = set(tuple(finding['conditions']) for finding in row['tables'])
+    equal('every condition on both sides is paired, once', len(pairs), 3)
+    equal('and each is paired with the one that says the same thing',
+          sorted(tuple(sorted(pair, key=str.lower)) for pair in pairs),
+          [('a', 'A'), ('b', 'B'), ('c', 'C')])
+    equal('one finding per condition, not per cell', len(row['tables']), 3)
+    check('the values are the printed ones',
+          all(finding['values'] for finding in row['tables']))
+    check('and every finding was compared in a unit both codes printed',
+          all(finding['unit'] == 'ft' for finding in row['tables']),
+          [finding['unit'] for finding in row['tables']])
+    equal('the row does not claim agreement the clauses did not state',
+          row['status'], 'unrated')
+    equal('and it says why', row['table_reason'],
+          'tables_agree_condition_not_stated')
+    check('no cell is invented for a condition that was not stated',
+          all(not finding['conditions_stated'] for finding in row['tables']))
+    equal('the row is still filed under the tables aspect',
+          'tables' in row['aspects'], True)
+    for aspect in result['aspects']:
+        members = [entry for entry in result['rows']
+                   if aspect['key'] in entry['aspects']]
+        equal('the facet count still matches the rows for ' + aspect['key'],
+              aspect['rows'], len(members))
+
+finish('test_tables.py')

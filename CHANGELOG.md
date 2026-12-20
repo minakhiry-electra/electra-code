@@ -7,6 +7,19 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.11
+
+- en: A clause that says "not less than indicated in Table K-1" now shows the numbers that apply to it, beside it: the table's own rows, the conditions printed over its columns, the unit each cell was printed in, and the table's notes kept with it. The rows carried are the ones the clause's own scope covers.
+- ar: البند اللي بيقول «مش أقل من اللي في جدول K-1» بقى بيورّي الأرقام اللي تخصه جنبه: صفوف الجدول نفسه، والشروط المطبوعة فوق الأعمدة، ووحدة كل خلية زي ما اطبعت، وحواشي الجدول معاه. والصفوف اللي بتتنقل هي اللي نطاق البند نفسه بيغطيها.
+- en: Two codes' tables are compared only where the row and the condition are the same. A condition is paired by the words of its own definition, never by its letter, and a condition counts as stated only when every word of its definition is in the clause.
+- ar: جدولين الكودين بيتقارنوا بس لما الصف والشرط يبقوا نفس الحاجة. والشرط بيتطابق بكلام تعريفه مش بحرفه، والشرط بيتحسب مذكور بس لما كل كلمة في تعريفه تبقى موجودة في البند.
+- en: Where the comparison cannot be made, the row says so instead of guessing: a clause that states no voltage carries every row of its table and says the rows came from the table; a row whose tables agree but whose clauses never say which condition applies stays "nothing to compare", and the screen says why.
+- ar: اللي مش ممكن يتقارن، السطر بيقول كده بدل ما يخمّن: البند اللي مبيقولش جهد بينقل كل صفوف جدوله وبيقول إن الصفوف جاية من الجدول؛ والسطر اللي جدوليه متطابقين بس مفيش بند فيهم بيقول تحت أنهي شرط بيفضل «مفيش حاجة تتقارن»، والشاشة بتقول السبب.
+- en: A unit conversion is never a value: it is marked as a units note under the table and never appears in a clause's body. A caption with no table under it is text, so the library no longer holds two tables with the same number.
+- ar: تحويل الوحدة عمره ما بتبقى قيمة: بيتعلّم كحاشية وحدات تحت الجدول وعمره ما بيظهر في جسم بند. والعنوان اللي مفيش تحته جدول بقى نص، فالمكتبة مبقاش فيها جدولين بنفس الرقم.
+- en: Measured on the OSHA pair: 1926.403(i)(1)(i) against 1910.303(g)(1)(i), the six like conditions across Table K-1 and Table S-1 state the same distances in feet (3/3/3 ft at 0-150 V, 3/3½/4 ft against 3.0/3.5/4.0 ft at 151-600 V). What it still cannot do: a clause that paraphrases a condition reads as no condition stated, table cells are not yet carried into rows for tables that print no condition line, and page numbers are mine.
+- ar: بالقياس على زوج OSHA: 1926.403(i)(1)(i) مع 1910.303(g)(1)(i)، الست شروط المتشابهة بين Table K-1 وTable S-1 بتقول نفس المسافات بالقدم (٣/٣/٣ قدم عند ٠-١٥٠ فولت، و٣/٣½/٤ قدم مقابل ٣.٠/٣.٥/٤.٠ قدم عند ١٥١-٦٠٠ فولت). اللي لسه مش قادر عليه: البند اللي بيعيد صياغة الشرط بيتقري كإنه مذكرش شرط، وخلايا الجداول لسه مش بتتنقل للسطور في الجداول اللي مفيهاش سطر شروط، وأرقام الصفحات بتاعتي.
+
 ## 0.8.10
 
 - en: Both codes are named at the top of the comparison and each side is switched from there, so a different pair is one click away without leaving the screen.

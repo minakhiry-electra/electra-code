@@ -251,13 +251,18 @@ def _lookups(snippet, tables_here, children=()):
 def _item(row, saved, tables=None, children=()):
     snippet = row.get('body') or row.get('page_text') or u''
     snippet = re.sub(r'\s+', u' ', snippet).strip()
+    if (row.get('kind') or u'') == 'block':
+        # a block is unattributed text: a unit conversion in it is a note about
+        # units, never a requirement, and never part of a clause's body
+        snippet = strip_conversions(snippet)
     short = snippet[:400] + (u' …' if len(snippet) > 400 else u'')
     citation = search_citation(row)
     values = assistant.extract_values(snippet)
     # the numbers a cited table holds for this clause travel as their own
     # finding, with their row, condition, unit and notes: they are not values
     # the clause states, and they are never flattened into a bare number
-    lookups = _lookups(snippet, tables, children)
+    lookups = ([] if (row.get('kind') or u'') == 'table'
+               else _lookups(snippet, tables, children))
     return {
         'clause_id': row['clause_id'],
         'document_id': row['document_id'],
@@ -286,7 +291,11 @@ def search_citation(row):
     if row.get('number'):
         prefix = {'table': u'Table', 'figure': u'Figure'}.get(
             row.get('kind'), u'Clause')
-        pieces.append(u'%s %s' % (prefix, row['number']))
+        number = row['number']
+        if re.match(r'(?i)^(table|figure|\u062c\u062f\u0648\u0644|\u0634\u0643\u0644)\s', number):
+            pieces.append(number)      # the number already says it is a table
+        else:
+            pieces.append(u'%s %s' % (prefix, number))
     if row.get('printed_label'):
         pieces.append(u'printed page %s' % row['printed_label'])
     if row.get('pdf_index') is not None:

@@ -290,6 +290,21 @@ const STRINGS = {
   cmpAspectAll: ['Every row', 'كل السطور'],
   cmpAspectHint: ['The first number on an aspect is how many of its rows differ, the second how many rows it holds. A row can sit in more than one aspect, and a row with nothing comparable on one side is never counted as agreement.',
     'الرقم على كل جانب هو عدد السطور اللي بتختلف فيه. السطر ممكن يكون في أكتر من جانب، والسطر اللي مفيش فيه حاجة تتقارن عمره ما بيتحسب اتفاق.'],
+  cmpTableTitle: ['What the table says for this clause', 'الجدول بيقول إيه على البند ده'],
+  cmpTableVia: ['cited through', 'عن طريق'],
+  cmpTableScopeTable: ['This clause states no voltage, so every row of the table is shown. The rows come from the table, not from the clause.',
+    'البند ده مبيقولش جهد، فكل صفوف الجدول معروضة. الصفوف جاية من الجدول مش من البند.'],
+  cmpTableCondition: ['Condition stated in this clause', 'الشرط مذكور في البند'],
+  cmpTableConditionNone: ['This clause does not say which condition it is under, so every condition is shown and none is picked.',
+    'البند مبيقولش تحت أنهي شرط، فكل الشروط معروضة ومفيش شرط متختار.'],
+  cmpTableNotes: ['Notes to the table', 'حواشي الجدول'],
+  cmpTableUnitsNote: ['units note', 'حاشية وحدات'],
+  cmpTableUnread: ['The table could not be read, so no cell is claimed.', 'الجدول مقريش، فمفيش خلية بتتدّعى.'],
+  cmpTableAgree: ['Like conditions agree', 'الشروط المتشابهة متطابقة'],
+  cmpTableDiffer: ['Like conditions differ', 'الشروط المتشابهة مختلفة'],
+  cmpTableCount: ['of', 'من'],
+  cmpTableReason: ['The two tables agree condition by condition, but neither clause says which condition it applies under, so this row is not called agreement.',
+    'الجدولين متطابقين شرط بشرط، بس مفيش بند فيهم بيقول تحت أنهي شرط، فالسطر ده مش بيتحسب اتفاق.'],
   cmpAspectOnRow: ['aspects', 'جوانب'],
   cmpRequirement: ['Requirement', 'البند'],
   cmpDifference: ['Difference', 'الفرق'],
@@ -775,6 +790,8 @@ function cmpRowNote(row, result) {
   if (row.status === 'gap') {
     const names = cmpMissingNames(row, result);
     note.textContent = t('cmpGapNote') + (names ? ' (' + names + ')' : '');
+  } else if (row.status === 'unrated' && row.table_reason) {
+    note.textContent = t('cmpTableReason');
   } else if (row.status === 'unrated') {
     note.textContent = t('cmpUnratedNote');
   } else {
@@ -807,8 +824,67 @@ function cmpCell(item) {
     });
     block.append(row);
   }
+  (item.tables || []).forEach((lookup) => block.append(cmpTableBlock(lookup)));
   block.onclick = () => openClause(item);
   return block;
+}
+
+function cmpTableBlock(lookup) {
+  const wrap = el('div', 'cmp-tableblock');
+  const head = el('div', 'cmp-tablehead');
+  head.append(el('span', 'cmp-tablename', esc(lookup.table || '')));
+  if (lookup.citation) head.append(el('span', 'pg', esc(lookup.citation)));
+  wrap.append(head);
+  if (lookup.via) {
+    wrap.append(el('div', 'hint', esc(t('cmpTableVia') + ' ' + lookup.via)));
+  }
+  if (!lookup.resolved) {
+    wrap.append(el('div', 'hint', esc(t('cmpTableUnread'))));
+    return wrap;
+  }
+  if (lookup.scope_from === 'table') {
+    wrap.append(el('div', 'hint', esc(t('cmpTableScopeTable'))));
+  }
+  if (lookup.condition) {
+    wrap.append(el('div', 'hint', esc(t('cmpTableCondition') + ' ' +
+      (lookup.conditions || []).filter((condition) =>
+        condition.label === lookup.condition)
+        .map((condition) => condition.label).join('') || '')));
+  } else {
+    wrap.append(el('div', 'hint', esc(t('cmpTableConditionNone'))));
+  }
+  const rows = el('div', 'cmp-tablerows');
+  (lookup.rows || []).forEach((row) => {
+    const line = el('div', 'cmp-tablerow');
+    line.append(el('span', 'req-no', esc(row.label)));
+    const cells = el('span', 'cmp-tablecells');
+    (row.cells || []).forEach((cell) => {
+      const label = (cell.condition || '') + ' ' + (cell.raw || '') +
+        (cell.unit ? ' ' + cell.unit : '');
+      const chip = el('span', 'chip', esc(label.trim()));
+      if (cell.footnote) chip.append(el('sup', null, esc(cell.footnote)));
+      cells.append(chip);
+    });
+    line.append(cells);
+    rows.append(line);
+  });
+  wrap.append(rows);
+  const notes = (lookup.notes || []);
+  if (notes.length) {
+    const box = el('div', 'cmp-tablenotes');
+    box.append(el('div', 'hint', esc(t('cmpTableNotes'))));
+    notes.forEach((note) => {
+      const isUnits = (lookup.conversions || []).some((entry) =>
+        entry.number === note.number);
+      const line = el('div', 'cmp-tablenote' + (isUnits ? ' units' : ''));
+      line.append(el('span', 'req-no', esc(note.number)));
+      line.append(el('span', null, esc(note.text)));
+      if (isUnits) line.append(el('span', 'chip', esc(t('cmpTableUnitsNote'))));
+      box.append(line);
+    });
+    wrap.append(box);
+  }
+  return wrap;
 }
 
 function cmpRowHead(row, result) {
@@ -925,6 +1001,21 @@ async function renderCompare(view) {
     box.append(el('p', 'hint', esc(t('cmpUnreadHint'))));
     view.append(box);
   }
+  if ((result.rows || []).some((row) => (row.tables || []).length)) {
+    const totals = {agree: 0, differ: 0};
+    (result.rows || []).forEach((row) => {
+      (row.tables || []).forEach((finding) => {
+        if (finding.agree) totals.agree += 1; else totals.differ += 1;
+      });
+    });
+    if (totals.agree || totals.differ) {
+      const line = el('p', 'hint cmp-tableline');
+      line.innerHTML = esc(t('cmpTableAgree')) + ': <b>' + totals.agree +
+        '</b> · ' + esc(t('cmpTableDiffer')) + ': <b>' + totals.differ + '</b>';
+      view.append(line);
+    }
+  }
+
   const shown = state.cmpAspect
     ? Object.assign({}, result, {
       rows: (result.rows || []).filter((row) =>

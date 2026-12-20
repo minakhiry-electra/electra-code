@@ -213,6 +213,11 @@ def _definitions(text, labels):
         body = text[end:stop].strip()
         body = re.sub(r'^[-\u2013:]\s*', u'', body)
         body = re.sub(r'\s*\[\d+\]\s*$', u'', body).strip()
+        # a definition ends where the next note begins: "space. 3. Working
+        # space is not required" is the next note, not part of this condition
+        following = re.search(r'\s\[\d+\]|\s\d{1,2}\.\s+[A-Z]', body)
+        if following:
+            body = body[:following.start()].strip()
         if body and label not in found:
             found[label] = body
     return found
@@ -280,12 +285,16 @@ def parse(body, continuations=()):
 
 
 VOLTAGE_RANGE = [
-    (re.compile(r'(\d[\d,]*)\s*volts?\s*(?:or|,)', re.IGNORECASE), 'under'),
+    (re.compile(r'(\d[\d,]*)\s*volts?\s*(?:or|,)?\s*(?:less|fewer)',
+                re.IGNORECASE), 'under'),
     (re.compile(r'not\s+(?:over|more\s+than|exceeding)\s+(\d[\d,]*)\s*volts?',
                 re.IGNORECASE), 'under'),
     (re.compile(r'over\s+(\d[\d,]*)\s*volts?', re.IGNORECASE), 'over'),
     (re.compile(r'(\d[\d,]*)\s*(?:volts?)?\s*(?:to|\u2013|-)\s*(\d[\d,]*)'
                 r'\s*volts?', re.IGNORECASE), 'span'),
+    # a single stated voltage is a point, not a band from zero: "at 400 volts"
+    # is the row that holds 400, not every row under it
+    (re.compile(r'(\d[\d,]*)\s*volts?\b', re.IGNORECASE), 'point'),
 ]
 
 
@@ -301,20 +310,32 @@ def _voltage(clause_text):
         value = _number(found.group(1))
         if value is None:
             continue
-        return (0.0, value) if kind == 'under' else (value, float('inf'))
+        if kind == 'under':
+            return (0.0, value)
+        if kind == 'point':
+            return (value, value)
+        return (value, float('inf'))
     return None
 
 
-STOP = set(u"""a an the of to in on for and or by with without at as is are be
-shall must not no any all other from per than that this these those it its
+STOP = set(u"""a an the of to in on for and or by with at as is are be
+shall must any all other from per than that this these those it its
 where when which who whom whose into over under between within each such
 same more most less least then there their they them we our you your may can
 should would could will""".split())
 
+# words that turn a condition into its opposite: "no live or grounded parts"
+# is not "grounded parts", and dropping these would let one condition match the
+# other one's clause
+KEEP = set(u'no not without except only'.split())
+
 
 def _words(text):
-    return set(word for word in re.findall(r'[a-z]+', (text or u'').lower())
-               if word not in STOP and len(word) > 3)
+    found = set()
+    for word in re.findall(r'[a-z]+', (text or u'').lower()):
+        if word in KEEP or (word not in STOP and len(word) > 3):
+            found.add(word)
+    return found
 
 
 def _condition_for(clause_text, conditions):

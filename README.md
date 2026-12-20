@@ -282,6 +282,14 @@ counted as agreement.
   plus the documents that say nothing at all.
 * **Page images** — the original pages next to each other.
 
+A clause that points at a table ("not less than indicated in Table K-1") now
+carries the numbers that apply to it: the table is read as rows, conditions and
+notes, the rows its own scope covers are shown beside the clause, and two codes'
+tables are compared only where the row and the condition are the same. A
+condition is paired by the words of its definition, never by its letter. Where
+that cannot be settled the row says "nothing to compare" instead of guessing a
+cell, and a unit conversion is marked as a units note, never read as a value.
+
 The numbers are read straight out of each document by `extract_values`. They
 are never converted, averaged, or interpreted: mm stays mm. A blank cell means
 that document does not state a value in that unit, which is a finding, not a

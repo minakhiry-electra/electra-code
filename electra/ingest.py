@@ -266,6 +266,11 @@ def _has_grid(rows):
     gives the library two tables with one number and a caption that is really
     the tail of the sentence above it.
     """
+    joined = u' '.join(rows or [])
+    # a wide table wraps a row across lines, so the row is also looked for in
+    # the text of the whole block, not only inside one line
+    if _grid_shapes(re.sub(r'<sup>.*?</sup>', u'', joined).replace('---', ' ')):
+        return True
     for row in rows or []:
         cells = [cell for cell in _cells(row) if cell.strip()]
         if len(cells) >= 2:
@@ -274,22 +279,29 @@ def _has_grid(rows):
         # "0-150 3 3 3" is a row of a grid even when nothing separates it,
         # and so is "601-7,500 8 feet 6 inches" with the unit written out
         probe = re.sub(r'<sup>.*?</sup>', u'', row or u'').replace('---', ' ')
-        if re.search(r'\d[\d,]*\s*[-\u2013]\s*\d[\d,]*\s+\d', probe):
+        if _grid_shapes(probe):
             return True
-        if re.search(r'\d[\d,]*\s*[-\u2013]\s*\d[\d,]*\s+(?:\d\s+)?'
-                     r'(?:feet|foot|ft|m|mm|in|inch|inches)\b', probe,
-                     re.IGNORECASE):
-            return True
-        # the other printed shapes of a row: "601 to 2,500", "Above 75kV",
-        # "9001 V-25 kV". Each names a band, which is what a table row is
-        if re.search(r'\b\d[\d,]*\s+to\s+\d[\d,]*', probe):
-            return True
-        if re.search(r'\b(?:above|over|below|up\s+to)\s+\d[\d,]*\s*(?:kv|v)\b',
-                     probe, re.IGNORECASE):
-            return True
-        if re.search(r'\d[\d,]*\s*(?:kv|v)\s*[-\u2013]\s*\d[\d,]*', probe,
-                     re.IGNORECASE):
-            return True
+    return False
+
+
+def _grid_shapes(probe):
+    """Does this text hold the shape of a table row?"""
+    if re.search(r'\d[\d,]*\s*[-\u2013]\s*\d[\d,]*\s+\d', probe):
+        return True
+    if re.search(r'\d[\d,]*\s*[-\u2013]\s*\d[\d,]*\s+(?:\d\s+)?'
+                 r'(?:feet|foot|ft|m|mm|in|inch|inches)\b', probe,
+                 re.IGNORECASE):
+        return True
+    # the other printed shapes of a row: "601 to 2,500", "Above 75kV",
+    # "9001 V-25 kV". Each names a band, which is what a table row is
+    if re.search(r'\b\d[\d,]*\s+to\s+\d[\d,]*', probe):
+        return True
+    if re.search(r'\b(?:above|over|below|up\s+to)\s+\d[\d,]*\s*(?:kv|v)\b',
+                 probe, re.IGNORECASE):
+        return True
+    if re.search(r'\d[\d,]*\s*(?:kv|v)\s*[-\u2013]\s*\d[\d,]*', probe,
+                 re.IGNORECASE):
+        return True
     return False
 
 
