@@ -1,5 +1,5 @@
 {
-  "version": "0.8.9",
-  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.9/ElectraCode-0.8.9.zip",
-  "notes": "ELECTRA CODE 0.8.9 - the parser reads real code numbering (a number on its own line, a long sentence after the number, lettered and roman sub-items), tables are findings of their own, unattributed text is its own block, unit conversions are never values, and a row with nothing comparable says so.\nالقارئ بقى يفهم ترقيم الكود الحقيقي، والجداول بقت بنود لوحدها، والنص اللي ملوش بند بقى بلوك لوحده، وتحويل الوحدة مبقاش قيمة، والسطر اللي مفيش فيه حاجة تتقارن بيقول كده."
+  "version": "0.8.10",
+  "zip": "https://github.com/minakhiry-electra/electra-code/releases/download/v0.8.10/ElectraCode-0.8.10.zip",
+  "notes": "ELECTRA CODE 0.8.10 - both codes are named at the top of the comparison and each side switches from there, every row is filed under the aspects it speaks to (distances and dimensions, values and numbers, scope and application, definitions, protection and coordination, tables), and the facet strip says how many of each aspect's rows differ. A row can sit in several aspects, and a row with nothing comparable on one side is never counted as agreement.\nالكودين بقوا مكتوبين فوق في المقارنة وكل ناحية بتتبدل من هناك، وكل سطر بيتصنّف تحت الجوانب اللي بيتكلم فيها (مسافات وأبعاد، قيم وأرقام، نطاق التطبيق، تعريفات، حماية وتنسيق، جداول)، وشريط الجوانب بيقول كام سطر بيختلف في كل جانب. والسطر ممكن يكون في أكتر من جانب، والسطر اللي مفيش فيه حاجة تتقارن عمره ما بيتحسب اتفاق."
 }

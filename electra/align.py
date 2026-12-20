@@ -285,8 +285,10 @@ def build(connection, per_side=MAX_PER_SIDE, document_ids=None):
     documents = [dict(row) for row in store.list_documents(connection)]
     library = list(documents)
     if document_ids:
-        wanted = [document_id for document_id in document_ids]
-        by_id = {document['id']: document for document in documents}
+        # the screen sends the ids it was given, so they arrive as text: match
+        # them the way a picker does, by what the id says, not by its type
+        wanted = [str(document_id) for document_id in document_ids]
+        by_id = {str(document['id']): document for document in documents}
         documents = [by_id[document_id] for document_id in wanted
                      if document_id in by_id]
     keep = set(document['id'] for document in documents)

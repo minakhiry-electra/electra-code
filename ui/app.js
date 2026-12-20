@@ -288,7 +288,7 @@ const STRINGS = {
   cmpPickRight: ['Code on the right', 'الكود اليمين'],
   cmpPickSame: ['Both sides are the same code', 'الناحيتين نفس الكود'],
   cmpAspectAll: ['Every row', 'كل السطور'],
-  cmpAspectHint: ['The number on an aspect is how many rows differ in it. A row can sit in more than one aspect, and a row with nothing comparable on one side is never counted as agreement.',
+  cmpAspectHint: ['The first number on an aspect is how many of its rows differ, the second how many rows it holds. A row can sit in more than one aspect, and a row with nothing comparable on one side is never counted as agreement.',
     'الرقم على كل جانب هو عدد السطور اللي بتختلف فيه. السطر ممكن يكون في أكتر من جانب، والسطر اللي مفيش فيه حاجة تتقارن عمره ما بيتحسب اتفاق.'],
   cmpAspectOnRow: ['aspects', 'جوانب'],
   cmpRequirement: ['Requirement', 'البند'],
@@ -743,11 +743,11 @@ function cmpPick(documents, chosen, labelKey, onchange) {
   wrap.append(el('span', 'cmp-pick-label', esc(t(labelKey))));
   const select = document.createElement('select');
   select.className = 'cmp-pick-select';
-  documents.forEach((document) => {
+  documents.forEach((code) => {
     const option = document.createElement('option');
-    option.value = document.id;
-    option.textContent = docLabel(document);
-    if (String(document.id) === String(chosen)) option.selected = true;
+    option.value = code.id;
+    option.textContent = docLabel(code);
+    if (String(code.id) === String(chosen)) option.selected = true;
     select.append(option);
   });
   select.onchange = () => onchange(select.value);
@@ -904,7 +904,7 @@ async function renderCompare(view) {
         ? (aspect.name_ar || aspect.name) : aspect.name;
       const chip = el('button', 'chip facet' +
         (state.cmpAspect === aspect.key ? ' on' : ''),
-        esc(label) + ' <b>' + aspect.differ + '</b>');
+        esc(label) + ' <b>' + aspect.differ + '</b>/' + aspect.rows);
       chip.onclick = () => {
         state.cmpAspect = state.cmpAspect === aspect.key ? null : aspect.key;
         render();

@@ -163,6 +163,10 @@ equal('the same rows, whichever way round the pair is picked',
       reversed_pair['counts']['rows'], counts['rows'])
 check('the row where the two codes part is still a difference',
       reversed_pair['counts']['differ'] == counts['differ'])
+equal('the ids the screen sends are text, and they still pick the right codes',
+      align.build(connection, document_ids=[str(picked_ids[1]),
+                                            str(picked_ids[0])])['selected'],
+      [picked_ids[1], picked_ids[0]])
 single_pick = align.build(connection, document_ids=[picked_ids[0]])
 equal('one code picked is not a comparison', single_pick['needs_two'], True)
 equal('and it makes no rows', single_pick['counts']['rows'], 0)

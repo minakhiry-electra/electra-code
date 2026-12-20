@@ -7,6 +7,19 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.10
+
+- en: Both codes are named at the top of the comparison and each side is switched from there, so a different pair is one click away without leaving the screen.
+- ar: الكودين بقوا مكتوبين فوق في المقارنة وكل ناحية بتتبدل من هناك، فتقدر تجيب زوج تاني بضغطة من غير ما تسيب الشاشة.
+- en: Every row is filed under the aspects it speaks to: distances and dimensions, values and numbers, scope and application, definitions, protection and coordination, tables. A row can sit in more than one, and a length puts a row in dimensions on its own while any other stated quantity puts it in values.
+- ar: كل سطر بيتصنّف تحت الجوانب اللي بيتكلم فيها: مسافات وأبعاد، قيم وأرقام، نطاق التطبيق، تعريفات، حماية وتنسيق، جداول. والسطر ممكن يكون في أكتر من جانب، والطول لوحده بيحطه في الأبعاد وأي كمية تانية بتحطه في القيم.
+- en: A facet strip under the two codes shows, for each aspect, how many of its rows differ and how many rows it holds, and narrows the screen to that aspect.
+- ar: شريط جوانب تحت الكودين بيقول لكل جانب كام سطر بيختلف وكام سطر فيه، وبيقلّل الشاشة على الجانب ده.
+- en: A row with nothing comparable on one side is never counted as agreement in any aspect, and the counts are computed from the rows themselves, so a facet can never claim more than the rows show.
+- ar: السطر اللي مفيش فيه حاجة تتقارن على ناحية عمره ما بيتحسب اتفاق في أي جانب، والأرقام محسوبة من السطور نفسها، فالجانب عمره ما بيدّعي أكتر من اللي السطور بتقوله.
+- en: Limits: a row is still one work area, so it mixes several clauses and often lands in four or five aspects at once. The broad aspects look crowded until rows get finer. Tables was one row on the OSHA pair.
+- ar: الحدود: السطر لسه على مستوى المجال، فبيخلط بنود كتير وبيقع في أربع أو خمس جوانب مرة واحدة، والجوانب الواسعة هتبان مليانة لحد ما السطور تبقى أدق. جانب الجداول كان سطر واحد على زوج OSHA.
+
 ## 0.8.9
 
 - en: The parser reads the numbering real codes use: a number on its own line, a number followed by a long sentence instead of a short title, and sub-items in letters, numbers and roman numerals. The two OSHA sections that produced zero clauses now produce 51 and 126.

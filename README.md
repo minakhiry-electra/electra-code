@@ -268,6 +268,14 @@ same question and the same documents.
 
 ## Comparison, four ways
 
+Both codes are named at the top of the screen and each side is switched from
+there, so a different pair is one click away. Under them a strip of aspects
+(distances and dimensions, values and numbers, scope and application,
+definitions, protection and coordination, tables) says how many of each
+aspect's rows differ and narrows the screen to that aspect. A row can sit in
+more than one aspect; a row with nothing comparable on one side is never
+counted as agreement.
+
 * **Columns** — one column per document, side by side.
 * **Table** — the same thing as a compact grid.
 * **Differences** — only the units where the documents state different numbers,
