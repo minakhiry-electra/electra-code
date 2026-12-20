@@ -42,7 +42,7 @@ where when which who whom whose into over under between within each such
 same more most less least than then there their they them we our you your
 may can should would could will""".split())
 
-MAX_PER_SIDE = 2          # clauses shown per code per row
+MAX_PER_SIDE = 5          # clauses shown per code per row
 MIN_TOPIC_SHARE = 0.40    # of the subtopic's own weight the text must cover
 
 # units that measure the same thing, with the factor that makes them
@@ -277,6 +277,12 @@ def build(connection, per_side=MAX_PER_SIDE):
     }
 
 
+def _words(text):
+    """The words that carry meaning, lowercased."""
+    return set(word for word in re.findall(r'[A-Za-z]{4,}', (text or u'').lower())
+               if word not in STOP)
+
+
 def _row(area_key, topic_index, members, doc_ids, per_side, saved):
     """One aligned requirement, built from the clauses filed under it."""
     by_doc = {}
@@ -289,9 +295,59 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved):
             break
     cells = {}
     present = []
+    # what the other code says in this row, so the closest clause can be shown
+    # instead of whichever one happens to sort first
+    # a word that every clause uses says nothing about which clause answers
+    # which, so each shared word counts by how rare it is in this row
+    frequency = {}
+    for document_id, entries in by_doc.items():
+        for row_, _label in entries:
+            for word in _words((row_.get('title') or u'') + u' ' +
+                               (row_.get('body') or u'')):
+                frequency[word] = frequency.get(word, 0) + 1
+    by_document = {}
+    for document_id, entries in by_doc.items():
+        words_here = set()
+        for row_, _label in entries:
+            words_here.update(_words((row_.get('title') or u'') + u' ' +
+                                     (row_.get('body') or u'')))
+        by_document[document_id] = words_here
+
+    def shape(number):
+        """The trailing sub-item pattern, e.g. (1)(i) in 1910.303(g)(1)(i)."""
+        groups = re.findall(r'\(([A-Za-z0-9]{1,5})\)', number or u'')
+        return tuple(groups[-2:]) if groups else ()
+
+    def parallel(document_id, row_):
+        """Codes number parallel requirements the same way: a strong hint."""
+        mine = shape(row_.get('number'))
+        if not mine:
+            return 0.0
+        best = 0.0
+        for other_id, entries in by_doc.items():
+            if other_id == document_id:
+                continue
+            for other, _label in entries:
+                if shape(other.get('number')) == mine:
+                    best = 1.0
+        return best
+
+    def rarity(document_id, row_):
+        others = set()
+        for other_id, words_here in by_document.items():
+            if other_id != document_id:
+                others |= words_here
+        score = 0.0
+        for word in _words((row_.get('title') or u'') + u' ' +
+                           (row_.get('body') or u'')) & others:
+            score += 1.0 / max(1, frequency.get(word, 1))
+        return score
+
     for document_id, entries in by_doc.items():
         entries.sort(key=lambda pair: (
             pair[0].get('kind') == 'heading',
+            -parallel(document_id, pair[0]),
+            -rarity(document_id, pair[0]),
             -_level_rank(pair[0].get('level')),
             -len(pair[0].get('body') or u'')))
         chosen = []

@@ -50,6 +50,13 @@ TERMS = {
         ['panelboard', 'switchboard', 'distribution board', 'circuit breaker',
          'busbar', 'bus bar', 'service entrance', 'main breaker', 'mcc',
          'motor control centre', 'motor control center', 'riser',
+         # working space and clearances are a property of the equipment the
+         # clause sits around, which is what this area is
+         'working space', 'working clearances', 'working clearance',
+         'clear working space', 'clear space', 'working spaces',
+         'live parts', 'energized parts', 'electric equipment',
+         'electrical equipment', 'equipment likely to require examination',
+         u'مسافة العمل', u'مساحات العمل', u'أجزاء حية',
          u'لوحة توزيع', u'لوحات', u'قاطع', u'موزع', u'قواطع', u'رايزر'],
         ['breaker', 'panel', 'distribution', 'feeder', 'load']),
     'cables': (

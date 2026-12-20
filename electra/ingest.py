@@ -41,6 +41,31 @@ HEADING_PATTERNS = [
                 u'\\s*\\)?\\s*[:\\-]?\\s*(.*)$'), 2, 3),
 ]
 
+# A code number as real codes print it: 1926.403(i)(1)(i), 110.26, 4.2.1,
+# 210.52(C), (g)(1)(vi)(B). Lettered, numbered and roman sub-items all count.
+CODE_NUMBER = re.compile(
+    r'^\s*(?:Section|Clause|Article|Part|Chapter|§|مادة|بند|البند|المادة)?\s*'
+    r'([0-9]{1,4}(?:\.[0-9]{1,4})*(?:\([A-Za-z0-9]{1,5}\))*)'
+    r'(?:\.|\s|$)')
+
+# a line that is only a number, the way the OSHA pages set each paragraph
+ONLY_NUMBER = re.compile(
+    r'^\s*(?:Section|Clause|Article|§)?\s*'
+    r'([0-9]{1,4}(?:\.[0-9]{1,4})*(?:\([A-Za-z0-9]{1,5}\))*)\s*$')
+
+# a table or figure caption, in either language
+TABLE_CAPTION = re.compile(
+    r'^\s*(Table|Figure|جدول|شكل)\s+([A-Za-z]?[- ]?[0-9]+(?:[.\-][0-9]+)*[A-Za-z]?)'
+    r'\s*[-–—:.]?\s*(.*)$')
+
+# a footnote line: a superscript marker, or "Note:", or "1 Conditions ..."
+FOOTNOTE_LINE = re.compile(r'^\s*(?:<sup>\s*[0-9]+\s*</sup>|[0-9]{1,2}\s+[A-Z]|Note\b|NOTE\b)')
+
+# a unit conversion, which is never a requirement value
+CONVERSION = re.compile(
+    r'(?:=|equals?)\s*[0-9]+(?:\.[0-9]+)?\s*(?:m|mm|cm|ft|feet|in|inch|inches)\b',
+    re.IGNORECASE)
+
 TABLE_PATTERN = re.compile(r'^\s*(Table|Figure|جدول|شكل)\s+'
                            r'([0-9]+(?:\.[0-9]+)*[A-Za-z]?)\s*(.*)$',
                            re.IGNORECASE)
@@ -190,62 +215,196 @@ def printed_label(lines):
     return ''
 
 
-def find_clauses(lines, skip=()):
-    """[{number, title, level, body, boxes}] from the page's own lines.
+def _heading(text):
+    """(number, title, rest) when this line starts a numbered clause."""
+    stripped = text.strip()
+    if not stripped:
+        return None
+    only = ONLY_NUMBER.match(stripped)
+    if only:
+        number = only.group(1)
+        if '.' not in number:
+            return None
+        return number, '', ''
+    found = CODE_NUMBER.match(stripped)
+    if not found:
+        return None
+    number = found.group(1)
+    if '.' not in number:
+        return None
+    rest = stripped[found.end():].strip()
+    if not rest:
+        return number, '', ''
+    # a short line with no full stop is a title; a long sentence is the text
+    # itself, and its first sentence becomes the title
+    if '.' not in rest and len(rest) <= 120:
+        return number, rest, ''
+    cut = rest.find('.')
+    if 0 < cut <= 140:
+        return number, rest[:cut].strip(), rest[cut + 1:].strip()
+    return number, rest[:120].strip(), rest
 
-    skip holds the positions of running headers and the printed page number,
-    so a footer never ends up inside a clause body.
-    """
-    skip = set(skip)
-    headings = []
-    for position, (text, box) in enumerate(lines):
-        if position in skip:
-            continue
-        for pattern, number_group, title_group in HEADING_PATTERNS:
-            found = pattern.match(text)
+
+def _cells(text):
+    """The cells of one table row, however the row was laid out."""
+    stripped = text.strip()
+    if not stripped:
+        return []
+    if '|' in stripped:
+        return [cell.strip() for cell in stripped.strip('|').split('|')]
+    parts = re.split(r'\s{2,}|\t+', stripped)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _table_values(caption, header, rows):
+    """Numbers from a table's cells, with the unit its header states."""
+    values = []
+    units = []
+    for cell in header:
+        found = re.search(r'\b(mm|cm|m|ft|feet|in|inch|inches)\b', cell,
+                          re.IGNORECASE)
+        if found:
+            units.append(found.group(1).lower())
+        else:
+            units.append('')
+    for row in rows:
+        cells = _cells(row)
+        for position, cell in enumerate(cells):
+            found = re.search(r'([0-9]+(?:[.,][0-9]+)?)\s*'
+                              r'(mm|cm|m|ft|feet|in|inch|inches)?', cell)
             if not found:
                 continue
-            number = found.group(number_group).strip()
-            title = ''
-            if title_group and found.lastindex and found.lastindex >= title_group:
-                title = found.group(title_group).strip()
-            headings.append({'position': position, 'number': number,
-                             'title': title, 'box': box})
-            break
+            unit = found.group(2)
+            if not unit:
+                unit = units[position] if position < len(units) else ''
+            if not unit:
+                continue          # a bare number with no unit is a column index
+            values.append({'value': found.group(1).replace(',', '.'),
+                           'unit': unit, 'raw': cell})
+    return values
+
+
+def find_clauses(lines, skip=()):
+    """[{number, title, level, body, box, boxes, kind, values}] per block.
+
+    Three things changed here after the OSHA test: a number on its own line is
+    a clause, a number followed by a long sentence is a clause, and a table is
+    a clause of its own with its caption, header, rows and footnotes — instead
+    of its text landing in the clause above it.
+    """
+    skip = set(skip)
+    entries = []
+    position = 0
+    while position < len(lines):
+        text, box = lines[position]
+        if position in skip:
+            position += 1
+            continue
+        caption = TABLE_CAPTION.match(text)
+        if caption:
+            # a sentence that merely mentions the table is not its caption
+            rest = (caption.group(3) or '').strip()
+            if len(text.strip()) > 130 or text.strip().endswith('.'):
+                caption = None
+            elif rest and not (rest[0].isupper() or rest[0] in '·-—'):
+                caption = None
+        if caption:
+            number = u'%s %s' % (caption.group(1), caption.group(2))
+            title = (caption.group(3) or '').strip()
+            body_lines = []
+            rows = []
+            footnotes = []
+            cursor = position + 1
+            while cursor < len(lines):
+                if cursor in skip:
+                    cursor += 1
+                    continue
+                following = lines[cursor][0]
+                if TABLE_CAPTION.match(following) or _heading(following):
+                    break
+                if not following.strip():
+                    if rows or body_lines:
+                        break
+                    cursor += 1
+                    continue
+                if FOOTNOTE_LINE.match(following):
+                    footnotes.append(following.strip())
+                else:
+                    rows.append(following)
+                body_lines.append(following)
+                cursor += 1
+            entries.append({'position': position, 'number': number,
+                            'title': title, 'kind': 'table',
+                            'body_lines': body_lines,
+                            'rows': rows, 'footnotes': footnotes,
+                            'box': box})
+            position = cursor
+            continue
+        heading = _heading(text)
+        if heading:
+            number, title, rest = heading
+            entries.append({'position': position, 'number': number,
+                            'title': title, 'kind': 'clause',
+                            'first': rest, 'box': box})
+        position += 1
+
+    # text above the first numbered block belongs to nobody: it becomes its own
+    # unplaced block with its page, instead of being folded into the clause
+    lead = [position for position in range(0, entries[0]['position'] if entries
+                                          else len(lines))
+            if position not in skip and lines[position][0].strip()]
+    if lead:
+        boxes = [lines[position][1] for position in lead]
+        entries.insert(0, {'position': lead[0], 'number': '', 'title': '',
+                           'kind': 'block',
+                           'body_lines': [lines[position][0] for position in lead],
+                           'box': _union(boxes)})
+        entries[0]['position'] = lead[0]
+
     clauses = []
-    for index, heading in enumerate(headings):
-        start = heading['position']
-        end = (headings[index + 1]['position']
-               if index + 1 < len(headings) else len(lines))
-        body_lines = [text for position, (text, _box) in
+    for index, entry in enumerate(entries):
+        start = entry['position']
+        end = (entries[index + 1]['position']
+               if index + 1 < len(entries) else len(lines))
+        if entry['kind'] == 'block':
+            body = ' '.join(line.strip() for line in entry['body_lines']).strip()
+            boxes = [lines[spot][1] for spot in range(start, end)
+                     if spot not in skip]
+            clauses.append({'number': '', 'title': '', 'level': 1,
+                            'body': body, 'kind': 'block',
+                            'box': _union(boxes), 'boxes': boxes,
+                            'values': []})
+            continue
+        if entry['kind'] == 'table':
+            body_lines = entry['body_lines']
+            boxes = [box for spot, (_text, box) in enumerate(lines[start:end],
+                                     start) if spot not in skip]
+            body = ' '.join(line.strip() for line in body_lines).strip()
+            header = _cells(entry['rows'][0]) if entry['rows'] else []
+            clauses.append({
+                'number': entry['number'], 'title': entry['title'],
+                'level': 1, 'body': body, 'kind': 'table',
+                'box': _union(boxes), 'boxes': boxes,
+                'values': _table_values(entry['title'], header,
+                                        entry['rows'][1:]),
+                'footnotes': entry['footnotes'],
+            })
+            continue
+        body_lines = [text for spot, (text, _box) in
                       enumerate(lines[start + 1:end], start + 1)
-                      if position not in skip]
-        boxes = [box for position, (_text, box) in
-                 enumerate(lines[start:end], start) if position not in skip]
+                      if spot not in skip]
+        if entry.get('first'):
+            body_lines.insert(0, entry['first'])
+        boxes = [box for spot, (_text, box) in
+                 enumerate(lines[start:end], start) if spot not in skip]
         body = ' '.join(line.strip() for line in body_lines).strip()
         clauses.append({
-            'number': heading['number'],
-            'title': heading['title'],
-            'level': heading['number'].count('.') + 1,
-            'body': body,
-            'box': _union(boxes),
-            'boxes': boxes,
+            'number': entry['number'], 'title': entry['title'],
+            'level': entry['number'].count('.') + 1,
+            'body': body, 'kind': 'clause',
+            'box': _union(boxes), 'boxes': boxes, 'values': [],
         })
     return clauses
-
-
-def find_tables(lines):
-    """Table and figure captions, kept as their own kind of finding."""
-    found = []
-    for text, box in lines:
-        match = TABLE_PATTERN.match(text)
-        if not match:
-            continue
-        found.append({'kind': match.group(1).lower(),
-                      'number': match.group(2),
-                      'title': (match.group(3) or '').strip(),
-                      'box': box})
-    return found
 
 
 def _label_positions(lines, label):
@@ -372,7 +531,7 @@ def _ingest(connection, path, title, code_name='', publisher='', edition='',
     clause_count = 0
     unreadable = []
     try:
-        clause_count, unreadable = _write_pages(
+        clause_count, unreadable, table_count, numbered = _write_pages(
             connection, document_id, pages, batch,
             progress=lambda done, total, clauses, ocr: say(
                 'indexing', done, total, clauses, ocr), ocr_pages=ocr_pages)
@@ -391,7 +550,11 @@ def _ingest(connection, path, title, code_name='', publisher='', edition='',
     connection.commit()
     report = {'document_id': document_id, 'pages': len(pages),
               'clauses': clause_count, 'unreadable_pages': unreadable,
-              'ocr_pages': ocr_pages, 'sha256': digest}
+              'ocr_pages': ocr_pages, 'sha256': digest,
+              'tables': table_count, 'numbered': numbered,
+              # a document with pages but no numbered clause was not read as a
+              # code: the screen has to say that, not "nothing to line up"
+              'structure_read': bool(numbered)}
     return document_id, report
 
 
@@ -401,6 +564,8 @@ def _write_pages(connection, document_id, pages, batch, progress=None,
     clause_count = 0
     unreadable = []
     written = 0
+    table_count = 0
+    numbered = 0
     for index, width, height, lines in pages:
         text = '\n'.join(line[0] for line in lines)
         label = printed_label(lines)
@@ -419,15 +584,16 @@ def _write_pages(connection, document_id, pages, batch, progress=None,
             store.add_clause(connection, document_id, page_id,
                              clause['number'], clause['title'],
                              clause['body'], clause['level'],
-                             clause['box'], clause['boxes'])
+                             clause['box'], clause['boxes'],
+                             kind=clause.get('kind') or 'clause')
             clause_count += 1
-        for table in find_tables(lines):
-            store.add_clause(connection, document_id, page_id,
-                             table['number'], table['title'], '', 1,
-                             table['box'], [table['box']], kind=table['kind'])
-            clause_count += 1
+            if clause.get('kind') == 'table':
+                table_count += 1
+            elif clause.get('number'):
+                numbered += 1
+        # tables arrive from find_clauses as their own kind, with their rows
     connection.commit()
-    return clause_count, unreadable
+    return clause_count, unreadable, table_count, numbered
 
 
 # ------------------------------------------------------------------ guessing
