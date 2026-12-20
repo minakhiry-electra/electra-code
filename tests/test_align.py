@@ -125,6 +125,49 @@ check('something genuinely differs', counts['differ'] > 0)
 check('something is a real gap', counts['gaps'] > 0)
 
 
+section('the aspects a row is filed under')
+aspect_keys = [aspect['key'] for aspect in result['aspects']]
+equal('every aspect is offered, in one fixed order', aspect_keys,
+      align.ASPECT_KEYS)
+equal('six aspects', len(aspect_keys), 6)
+check('every row carries the aspects it speaks to',
+      all(isinstance(row.get('aspects'), list) for row in result['rows']))
+check('most rows are filed under an aspect',
+      len([row for row in result['rows'] if row['aspects']]) > 0)
+check('a row can sit in more than one aspect',
+      any(len(row['aspects']) > 1 for row in result['rows']),
+      [(row['area'], row['aspects']) for row in result['rows']])
+for aspect in result['aspects']:
+    members = [row for row in result['rows']
+               if aspect['key'] in row['aspects']]
+    equal('row count for ' + aspect['key'], aspect['rows'], len(members))
+    equal('differing count for ' + aspect['key'], aspect['differ'],
+          len([row for row in members if row['status'] == 'differ']))
+    equal('agreement count for ' + aspect['key'], aspect['same'],
+          len([row for row in members if row['status'] == 'same']))
+    equal('nothing-to-compare count for ' + aspect['key'], aspect['unrated'],
+          len([row for row in members if row['status'] == 'unrated']))
+    equal('one-sided count for ' + aspect['key'], aspect['gaps'],
+          len([row for row in members if row['status'] == 'gap']))
+
+
+section('the two codes the engineer picks at the top')
+picked_ids = [document['id'] for document in result['documents']]
+reversed_pair = align.build(connection,
+                            document_ids=[picked_ids[1], picked_ids[0]])
+equal('two codes when two are picked',
+      reversed_pair['counts']['documents'], 2)
+equal('the order picked is the order shown', reversed_pair['selected'],
+      [picked_ids[1], picked_ids[0]])
+equal('the same rows, whichever way round the pair is picked',
+      reversed_pair['counts']['rows'], counts['rows'])
+check('the row where the two codes part is still a difference',
+      reversed_pair['counts']['differ'] == counts['differ'])
+single_pick = align.build(connection, document_ids=[picked_ids[0]])
+equal('one code picked is not a comparison', single_pick['needs_two'], True)
+equal('and it makes no rows', single_pick['counts']['rows'], 0)
+
+
 def find_row(number):
     for row in result['rows']:
         for items in row['cells'].values():
@@ -144,6 +187,8 @@ def numbers_in(row):
 
 section('the pairings an engineer would make')
 row = find_row('110.26')
+check('the row about a clear depth is filed under dimensions',
+      'dimensions' in row.get('aspects', []), row.get('aspects'))
 check('the working space clause is in a row', row is not None)
 if row:
     numbers = numbers_in(row)

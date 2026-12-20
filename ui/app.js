@@ -2,7 +2,8 @@
 const state = {
   view: 'dashboard', query: '', results: [], documents: [], stats: {},
   systems: [], system: null, savedKind: '', answer: null, asking: false,
-  compare: null, cmpMode: 'columns',
+  compare: null, cmpMode: 'columns', cmpLeft: null, cmpRight: null,
+  cmpAspect: null,
   lang: (localStorage.getItem('electra-lang') === 'ar') ? 'ar' : 'en',
 };
 
@@ -283,6 +284,13 @@ const STRINGS = {
     'مطابقة محتملة — راجع النطاق والاستثناءات في الصفحات المذكورة'],
   cmpGapNote: ['A one-sided row means no matching indexed clause was found in that code\'s library. It does not mean the code is silent on the requirement: check the cited pages of the code that has the clause, and the clauses under Not compared.',
     'السطر اللي من ناحية واحدة معناه إن مفيش بند مطابق اتلقى في مكتبة الكود التاني. مش معناه إن الكود ساكت عن الطلب: راجع الصفحات المذكورة للكود اللي عنده البند، والبنود اللي تحت "مش داخل المقارنة".'],
+  cmpPickLeft: ['Code on the left', 'الكود الشمال'],
+  cmpPickRight: ['Code on the right', 'الكود اليمين'],
+  cmpPickSame: ['Both sides are the same code', 'الناحيتين نفس الكود'],
+  cmpAspectAll: ['Every row', 'كل السطور'],
+  cmpAspectHint: ['The number on an aspect is how many rows differ in it. A row can sit in more than one aspect, and a row with nothing comparable on one side is never counted as agreement.',
+    'الرقم على كل جانب هو عدد السطور اللي بتختلف فيه. السطر ممكن يكون في أكتر من جانب، والسطر اللي مفيش فيه حاجة تتقارن عمره ما بيتحسب اتفاق.'],
+  cmpAspectOnRow: ['aspects', 'جوانب'],
   cmpRequirement: ['Requirement', 'البند'],
   cmpDifference: ['Difference', 'الفرق'],
   cmpValues: ['values as written', 'القيم زي ما مكتوبة'],
@@ -730,6 +738,23 @@ function docLabel(document) {
     .filter(Boolean).join(' ');
 }
 
+function cmpPick(documents, chosen, labelKey, onchange) {
+  const wrap = el('label', 'cmp-pick');
+  wrap.append(el('span', 'cmp-pick-label', esc(t(labelKey))));
+  const select = document.createElement('select');
+  select.className = 'cmp-pick-select';
+  documents.forEach((document) => {
+    const option = document.createElement('option');
+    option.value = document.id;
+    option.textContent = docLabel(document);
+    if (String(document.id) === String(chosen)) option.selected = true;
+    select.append(option);
+  });
+  select.onchange = () => onchange(select.value);
+  wrap.append(select);
+  return wrap;
+}
+
 function cmpStatusText(status) {
   if (status === 'differ') return t('cmpDiffer');
   if (status === 'gap') return t('cmpGap');
@@ -806,9 +831,12 @@ async function renderCompare(view) {
   view.append(el('p', 'sub', esc(t('cmpLeadAligned'))));
   const box = el('div', 'loading', t('comparing'));
   view.append(box);
+  const picked = [];
+  if (state.cmpLeft) picked.push('left=' + encodeURIComponent(state.cmpLeft));
+  if (state.cmpRight) picked.push('right=' + encodeURIComponent(state.cmpRight));
   let result;
   try {
-    result = await api('/api/align');
+    result = await api('/api/align' + (picked.length ? '?' + picked.join('&') : ''));
   } catch (error) {
     box.textContent = t('compareFailed') + error.message;
     return;
@@ -843,6 +871,50 @@ async function renderCompare(view) {
   bar.append(summary);
   view.append(bar);
 
+  const library = result.library || result.documents || [];
+  const selected = result.selected || (result.documents || []).map((d) => d.id);
+  if (library.length > 1) {
+    const picks = el('div', 'cmp-picks');
+    picks.append(cmpPick(library, selected[0], 'cmpPickLeft', (value) => {
+      state.cmpLeft = value;
+      state.cmpAspect = null;
+      render();
+    }));
+    picks.append(cmpPick(library, selected[1], 'cmpPickRight', (value) => {
+      state.cmpRight = value;
+      state.cmpAspect = null;
+      render();
+    }));
+    view.append(picks);
+    if (String(selected[0]) === String(selected[1])) {
+      view.append(el('p', 'hint', esc(t('cmpPickSame'))));
+    }
+  }
+
+  const facets = result.aspects || [];
+  if (facets.length && (result.rows || []).length) {
+    const strip = el('div', 'cmp-facets');
+    const every = el('button', 'chip facet' + (state.cmpAspect ? '' : ' on'),
+      esc(t('cmpAspectAll')) + ' <b>' + (counts.rows || 0) + '</b>');
+    every.onclick = () => { state.cmpAspect = null; render(); };
+    strip.append(every);
+    facets.forEach((aspect) => {
+      if (!aspect.rows) return;
+      const label = state.lang === 'ar'
+        ? (aspect.name_ar || aspect.name) : aspect.name;
+      const chip = el('button', 'chip facet' +
+        (state.cmpAspect === aspect.key ? ' on' : ''),
+        esc(label) + ' <b>' + aspect.differ + '</b>');
+      chip.onclick = () => {
+        state.cmpAspect = state.cmpAspect === aspect.key ? null : aspect.key;
+        render();
+      };
+      strip.append(chip);
+    });
+    view.append(strip);
+    view.append(el('p', 'hint', esc(t('cmpAspectHint'))));
+  }
+
   if ((result.unread_documents || []).length) {
     const box = el('div', 'empty-state');
     box.append(el('div', 'section-title', esc(t('cmpUnreadTitle'))));
@@ -853,16 +925,22 @@ async function renderCompare(view) {
     box.append(el('p', 'hint', esc(t('cmpUnreadHint'))));
     view.append(box);
   }
-  if (!(result.rows || []).length) {
+  const shown = state.cmpAspect
+    ? Object.assign({}, result, {
+      rows: (result.rows || []).filter((row) =>
+        (row.aspects || []).indexOf(state.cmpAspect) >= 0),
+    })
+    : result;
+  if (!(shown.rows || []).length) {
     view.append(el('div', 'empty-state', esc(t('cmpNoRows'))));
   } else if (state.cmpMode === 'table') {
-    renderCompareTable(view, result);
+    renderCompareTable(view, shown);
   } else if (state.cmpMode === 'differences') {
-    renderCompareDiff(view, result);
+    renderCompareDiff(view, shown);
   } else if (state.cmpMode === 'pages') {
-    renderComparePages(view, result);
+    renderComparePages(view, shown);
   } else {
-    renderCompareColumns(view, result);
+    renderCompareColumns(view, shown);
   }
   renderUnplaced(view, result);
 }

@@ -118,6 +118,80 @@ def topic_for(text, area_key):
     return best[1], best[2]
 
 
+# The aspects an engineer reads a comparison by. A row is filed under every
+# aspect its own clauses speak to, because a requirement can set a distance and
+# a scope at the same time. The facet counts are what make the comparison
+# usable: "which of these rows are about protection, and how many of those
+# actually differ".
+ASPECTS = [
+    ('dimensions', 'Distances and dimensions', u'مسافات وأبعاد', {
+        'height', 'width', 'depth', 'deep', 'clearance', 'clear', 'distance',
+        'distances', 'spacing', 'spaced', 'apart', 'length', 'diameter',
+        'radius', 'elevation', 'mm', 'cm', 'inch', 'inches', 'ft', 'feet',
+        'foot', 'meter', 'meters', 'metre', 'metres', 'millimetre',
+        'millimetre', 'millimeters'}),
+    ('values', 'Values and numbers', u'قيم وأرقام', {
+        'rating', 'rated', 'ampacity', 'voltage', 'volt', 'volts', 'ampere',
+        'amperes', 'amp', 'amps', 'current', 'watt', 'watts', 'percent',
+        'temperature', 'ohm', 'ohms', 'kilovolt', 'kilowatts', 'kva', 'va',
+        'degree', 'degrees', 'hour', 'hours', 'minute', 'minutes', 'second',
+        'seconds', 'minimum', 'maximum', 'capacity', 'load', 'frequency'}),
+    ('scope', 'Scope and application', u'نطاق التطبيق', {
+        'scope', 'applies', 'apply', 'application', 'covered', 'covers',
+        'occupancy', 'dwelling', 'premises', 'installation', 'installed',
+        'installations', 'permitted', 'suitable', 'used', 'use', 'existing',
+        'new', 'building', 'buildings', 'sites', 'wherever'}),
+    ('definitions', 'Definitions', u'تعريفات', {
+        'means', 'mean', 'defined', 'define', 'definition', 'definitions',
+        'term', 'terms', 'interpreted', 'interpretation', 'understood',
+        'purpose', 'purposes'}),
+    ('protection', 'Protection and coordination', u'حماية وتنسيق', {
+        'protection', 'protected', 'protect', 'guard', 'guarded', 'enclosure',
+        'enclosures', 'ground', 'grounded', 'grounding', 'bond', 'bonded',
+        'bonding', 'insulated', 'insulation', 'barrier', 'cover', 'covers',
+        'overcurrent', 'fuse', 'fuses', 'breaker', 'breakers', 'coordination',
+        'coordinated', 'selective', 'arc', 'fire', 'fault', 'faults', 'surge',
+        'shock', 'hazard', 'hazards'}),
+    ('tables', 'Tables', u'جداول', {'table', 'tables', 'tabulated'}),
+]
+
+ASPECT_KEYS = [key for key, _name, _ar, _words in ASPECTS]
+ASPECT_WORDS = {key: words for key, _name, _ar, words in ASPECTS}
+ASPECT_NAME = {key: name for key, name, _ar, _words in ASPECTS}
+ASPECT_NAME_AR = {key: ar for key, _name, ar, _words in ASPECTS}
+
+
+def aspects_for(items):
+    """The aspects a row speaks to, from the words and values it carries.
+
+    A row is filed under every aspect it touches, never under just one: a
+    clause that sets a clearance and says where it applies belongs in both.
+    Numbers decide two aspects on their own - a length is a dimension, any
+    other stated quantity is a value - so a row with no shared vocabulary but
+    a printed 900 mm is still found under dimensions.
+    """
+    found = []
+    words_here = set()
+    for item in items:
+        text = u' '.join([item.get('number') or u'', item.get('title') or u'',
+                          item.get('full') or u''])
+        words_here.update(re.findall(r'[a-z]+', text.lower()))
+        if (item.get('kind') or u'') == 'table' or item.get('tables'):
+            if 'tables' not in found:
+                found.append('tables')
+        for entry in item.get('values') or []:
+            family, _factor = family_of(entry.get('unit'))
+            key = 'dimensions' if family == 'length' else 'values'
+            if key not in found:
+                found.append(key)
+    for key in ASPECT_KEYS:
+        if key in found:
+            continue
+        if words_here & ASPECT_WORDS[key]:
+            found.append(key)
+    return [key for key in ASPECT_KEYS if key in found]
+
+
 def _level_rank(level):
     return {1: 0, 2: 1, 3: 2, 4: 3}.get(level, 0)
 
@@ -194,8 +268,12 @@ def clauses(connection):
     return [dict(row) for row in rows]
 
 
-def build(connection, per_side=MAX_PER_SIDE):
-    """The aligned comparison of every code in the library.
+def build(connection, per_side=MAX_PER_SIDE, document_ids=None):
+    """The aligned comparison of the codes in the library.
+
+    ``document_ids`` limits the comparison to the codes the engineer picked on
+    the screen, in the order they picked them: the first is the left column and
+    the second the right one. Without it every code in the library is compared.
 
     The row key is the work area, because that is the part of the map a clause
     is filed under and it is stable across books. Inside an area the subtopic
@@ -205,8 +283,16 @@ def build(connection, per_side=MAX_PER_SIDE):
     the area stays one row and the subtopics are shown as labels.
     """
     documents = [dict(row) for row in store.list_documents(connection)]
+    library = list(documents)
+    if document_ids:
+        wanted = [document_id for document_id in document_ids]
+        by_id = {document['id']: document for document in documents}
+        documents = [by_id[document_id] for document_id in wanted
+                     if document_id in by_id]
+    keep = set(document['id'] for document in documents)
     saved = store.saved_ids(connection)
-    rows = clauses(connection)
+    rows = [row for row in clauses(connection)
+            if not document_ids or row['document_id'] in keep]
     tables_by_document = {}
     for row in rows:
         if (row.get('kind') or '') != 'table':
@@ -282,6 +368,21 @@ def build(connection, per_side=MAX_PER_SIDE):
         'gaps': len([row for row in out_rows if row['status'] == 'gap']),
     }
 
+    facets = []
+    for key in ASPECT_KEYS:
+        members = [row for row in out_rows if key in row.get('aspects', [])]
+        facets.append({
+            'key': key,
+            'name': ASPECT_NAME[key],
+            'name_ar': ASPECT_NAME_AR[key],
+            'rows': len(members),
+            'same': len([row for row in members if row['status'] == 'same']),
+            'unrated': len([row for row in members
+                            if row['status'] == 'unrated']),
+            'differ': len([row for row in members if row['status'] == 'differ']),
+            'gaps': len([row for row in members if row['status'] == 'gap']),
+        })
+
     unplaced_report = []
     for document_id, entries in unplaced.items():
         document = next((item for item in documents
@@ -318,6 +419,9 @@ def build(connection, per_side=MAX_PER_SIDE):
         'mode': 'aligned',
         'unread_documents': unread,
         'documents': documents,
+        'library': library,
+        'selected': [document['id'] for document in documents],
+        'aspects': facets,
         'rows': out_rows,
         'counts': counts,
         'disclaimer': 'no_match_not_silence',
@@ -430,6 +534,8 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
         'area_name_ar': taxonomy.arabic_for(area_key),
         'topic': topic_label,
         'status': status,
+        'aspects': aspects_for([item for items in cells.values()
+                                for item in items]),
         'basis': ('no_matching_indexed_clause' if missing
                   else 'possible_match'),
         'cells': cells,

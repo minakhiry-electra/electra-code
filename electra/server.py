@@ -303,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.api_jobs()
                 return
             if route == '/api/align':
-                self.api_align()
+                self.api_align(query)
                 return
             if route == '/api/changelog':
                 self.api_changelog()
@@ -707,11 +707,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_file(row['image_path'], 'image/png')
 
-    def api_align(self):
-        """Two codes, requirement by requirement, out of the taxonomy."""
+    def api_align(self, query=None):
+        """Two codes, requirement by requirement, out of the taxonomy.
+
+        ``left`` and ``right`` name the two codes the engineer picked at the top
+        of the comparison. Without them the library's own order is used, so the
+        screen always opens on a real comparison rather than on nothing.
+        """
+        query = query or {}
+        chosen = []
+        for side in ('left', 'right'):
+            value = (query.get(side) or [u''])[0].strip()
+            if value and value not in chosen:
+                chosen.append(value)
         connection = self.app.connection()
         try:
-            payload = align.build(connection)
+            payload = align.build(connection,
+                                  document_ids=chosen or None)
         finally:
             connection.close()
         self.send_json(payload)

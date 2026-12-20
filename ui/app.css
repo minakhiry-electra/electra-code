@@ -541,3 +541,27 @@ html[dir="rtl"] .cmp-values,
 html[dir="rtl"] .cmp-row .pg,
 html[dir="rtl"] .cmp-row .req-no{unicode-bidi:isolate;direction:ltr}
 html[dir="rtl"] .cmp-topic{direction:ltr;text-align:right;unicode-bidi:plaintext}
+
+/* the two codes picked at the top of the comparison, and the aspect facets */
+.cmp-picks {
+  display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px;
+}
+.cmp-pick {
+  display: flex; align-items: center; gap: 8px; flex: 1 1 240px;
+  border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px;
+  background: var(--panel);
+}
+.cmp-pick-label { font-size: 12px; opacity: .72; white-space: nowrap; }
+.cmp-pick-select {
+  flex: 1 1 auto; min-width: 0; border: 0; background: transparent;
+  font: inherit; color: inherit; padding: 2px 0;
+}
+.cmp-facets { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 2px; }
+.cmp-facets .chip.facet {
+  cursor: pointer; border: 1px solid var(--line); background: var(--panel);
+  font: inherit; padding: 4px 10px;
+}
+.cmp-facets .chip.facet b { font-weight: 600; opacity: .85; }
+.cmp-facets .chip.facet.on {
+  border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue);
+}
