@@ -278,9 +278,12 @@ def _exact_clause(connection, number, document_ids, limit, kind=None):
            ' FROM clauses c'
            ' JOIN pages p ON p.id = c.page_id'
            ' JOIN documents d ON d.id = c.document_id'
-           ' WHERE c.number = ? OR c.number LIKE ?')
-    # a clause number also brings its sub-clauses: 210.52 finds 210.52(A)
-    parameters = [number, number + '%']
+           ' WHERE c.number = ? OR c.number LIKE ?'
+           ' OR c.number = ? OR c.number = ?')
+    # a clause number also brings its sub-clauses: 210.52 finds 210.52(A);
+    # a table is asked for as "Table 310.16" but stored as "Table 310.16"
+    parameters = [number, number + '%',
+                  'Table ' + number, 'Figure ' + number]
     if kind:
         sql += ' AND c.kind = ?'
         parameters.append(kind)

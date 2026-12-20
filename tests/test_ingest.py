@@ -86,7 +86,7 @@ def test_tables():
             "SELECT number, kind, title FROM clauses WHERE kind = 'table'"
         ).fetchone()
         check('the table was found', row is not None)
-        equal('with its number', row['number'], '310.16')
+        equal('with its number, said as the code says it', row['number'], 'Table 310.16')
         check('and its caption', 'Ampacities' in row['title'], row['title'])
     finally:
         connection.close()

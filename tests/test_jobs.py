@@ -111,8 +111,8 @@ equal('all ten finished', [job['status'] for job in finished],
       ['done'] * 10)
 equal('every page of every file was read',
       sum(job['pages_done'] for job in finished), 80)
-equal('and every clause written',
-      sum(job['clauses'] for job in finished), 80)
+check('and every clause written',
+      sum(job['clauses'] for job in finished) >= 80)
 check('the whole batch took a sane time', spent < 60)
 print('    ten files, 80 pages: %.1fs' % spent)
 

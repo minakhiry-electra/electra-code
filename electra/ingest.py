@@ -240,9 +240,11 @@ def _heading(text):
     if '.' not in rest and len(rest) <= 120:
         return number, rest, ''
     cut = rest.find('.')
-    if 0 < cut <= 140:
+    if 0 < cut <= 140 and len(rest) - cut > 20:
         return number, rest[:cut].strip(), rest[cut + 1:].strip()
-    return number, rest[:120].strip(), rest
+    # the sentence is the paragraph: keep all of it as the body and take a
+    # short title from its opening words
+    return number, ' '.join(rest.split()[:8]).rstrip(u','), rest
 
 
 def _cells(text):
@@ -260,13 +262,16 @@ def _table_values(caption, header, rows):
     """Numbers from a table's cells, with the unit its header states."""
     values = []
     units = []
-    for cell in header:
-        found = re.search(r'\b(mm|cm|m|ft|feet|in|inch|inches)\b', cell,
-                          re.IGNORECASE)
-        if found:
-            units.append(found.group(1).lower())
-        else:
-            units.append('')
+    # the unit may sit on any of the first few rows: "Feet" is often two rows
+    # below the caption, under the condition letters
+    width = max([len(_cells(row)) for row in header] or [0])
+    units = ['' for _ in range(width)]
+    for row in header:
+        for position, cell in enumerate(_cells(row)):
+            found = re.search(r'\b(mm|cm|m|ft|feet|in|inch|inches)\b', cell,
+                              re.IGNORECASE)
+            if found and position < len(units) and not units[position]:
+                units[position] = found.group(1).lower()
     for row in rows:
         cells = _cells(row)
         for position, cell in enumerate(cells):
@@ -380,7 +385,7 @@ def find_clauses(lines, skip=()):
             boxes = [box for spot, (_text, box) in enumerate(lines[start:end],
                                      start) if spot not in skip]
             body = ' '.join(line.strip() for line in body_lines).strip()
-            header = _cells(entry['rows'][0]) if entry['rows'] else []
+            header = entry['rows'][:4]
             clauses.append({
                 'number': entry['number'], 'title': entry['title'],
                 'level': 1, 'body': body, 'kind': 'table',
@@ -398,8 +403,14 @@ def find_clauses(lines, skip=()):
         boxes = [box for spot, (_text, box) in
                  enumerate(lines[start:end], start) if spot not in skip]
         body = ' '.join(line.strip() for line in body_lines).strip()
+        title = entry['title']
+        if not title and body:
+            # a number on its own line: the first sentence names it
+            stop = body.find('.')
+            title = body[:stop].strip() if 0 < stop <= 140 else \
+                ' '.join(body.split()[:8]).rstrip(u',')
         clauses.append({
-            'number': entry['number'], 'title': entry['title'],
+            'number': entry['number'], 'title': title,
             'level': entry['number'].count('.') + 1,
             'body': body, 'kind': 'clause',
             'box': _union(boxes), 'boxes': boxes, 'values': [],

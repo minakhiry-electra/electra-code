@@ -122,11 +122,29 @@ def _level_rank(level):
     return {1: 0, 2: 1, 3: 2, 4: 3}.get(level, 0)
 
 
-def _item(row, saved):
+def _item(row, saved, tables=None):
     snippet = row.get('body') or row.get('page_text') or u''
     snippet = re.sub(r'\s+', u' ', snippet).strip()
     short = snippet[:400] + (u' …' if len(snippet) > 400 else u'')
     citation = search_citation(row)
+    values = assistant.extract_values(snippet)
+    # a clause that says "not less than indicated in Table S-1" carries no
+    # number of its own: the requirement is in the table, so the table's values
+    # and its citation come with the clause that points at it
+    table_notes = []
+    for name in re.findall(r'\bTable\s+([A-Za-z]?[- ]?[0-9]+(?:[.\-][0-9]+)*[A-Za-z]?)',
+                           snippet):
+        found = (tables or {}).get(name.strip())
+        if not found or any(note['table'] == name.strip()
+                            for note in table_notes):
+            continue
+        for entry in found['values']:
+            if entry not in values:
+                values.append(entry)
+        table_notes.append({'table': name.strip(),
+                            'citation': found['citation'],
+                            'clause_id': found['clause_id'],
+                            'page_id': found['page_id']})
     return {
         'clause_id': row['clause_id'],
         'document_id': row['document_id'],
@@ -140,7 +158,8 @@ def _item(row, saved):
         'page_id': row.get('page_id'),
         'pdf_index': row.get('pdf_index'),
         'printed_label': row.get('printed_label') or u'',
-        'values': assistant.extract_values(snippet),
+        'values': values,
+        'tables': table_notes,
         'saved': row['clause_id'] in saved,
     }
 
@@ -188,6 +207,19 @@ def build(connection, per_side=MAX_PER_SIDE):
     documents = [dict(row) for row in store.list_documents(connection)]
     saved = store.saved_ids(connection)
     rows = clauses(connection)
+    tables_by_document = {}
+    for row in rows:
+        if (row.get('kind') or '') != 'table':
+            continue
+        entry = {'values': assistant.extract_values(row.get('body') or u''),
+                 'citation': search_citation(row),
+                 'clause_id': row['clause_id'],
+                 'page_id': row.get('page_id')}
+        number = row.get('number') or u''
+        bare = re.sub(r'^(?:Table|Figure|جدول|شكل)\s+', u'', number).strip()
+        for key in set([number, bare, number.replace(u'Table ', u'').strip()]):
+            if key:
+                tables_by_document.setdefault(row['document_id'], {})[key] = entry
 
     placed = 0
     headings = 0
@@ -228,7 +260,8 @@ def build(connection, per_side=MAX_PER_SIDE):
                                      per_side, saved))
         else:
             flat = [pair for members in groups.values() for pair in members]
-            out_rows.append(_row(area_key, -1, flat, doc_ids, per_side, saved))
+            out_rows.append(_row(area_key, -1, flat, doc_ids, per_side, saved,
+                     tables_by_document))
 
     out_rows.sort(key=lambda row: (
         0 if row['status'] == 'differ' else 1 if row['status'] == 'gap' else 2,
@@ -244,6 +277,7 @@ def build(connection, per_side=MAX_PER_SIDE):
         'unplaced': len(rows) - placed - headings,
         'rows': len(out_rows),
         'same': len([row for row in out_rows if row['status'] == 'same']),
+        'unrated': len([row for row in out_rows if row['status'] == 'unrated']),
         'differ': len([row for row in out_rows if row['status'] == 'differ']),
         'gaps': len([row for row in out_rows if row['status'] == 'gap']),
     }
@@ -266,8 +300,23 @@ def build(connection, per_side=MAX_PER_SIDE):
                                 'count': len(entries),
                                 'samples': samples})
 
+    unread = []
+    for document in documents:
+        numbered = [row for row in rows
+                    if row['document_id'] == document['id']
+                    and (row.get('kind') or '') == 'clause'
+                    and (row.get('number') or '')]
+        if not numbered:
+            unread.append({'id': document['id'],
+                           'code': document.get('code_name')
+                           or document.get('title') or u'',
+                           'pages': document.get('page_count') or 0,
+                           'clauses': len([row for row in rows
+                                           if row['document_id'] == document['id']])})
+
     return {
         'mode': 'aligned',
+        'unread_documents': unread,
         'documents': documents,
         'rows': out_rows,
         'counts': counts,
@@ -283,7 +332,8 @@ def _words(text):
                if word not in STOP)
 
 
-def _row(area_key, topic_index, members, doc_ids, per_side, saved):
+def _row(area_key, topic_index, members, doc_ids, per_side, saved,
+         tables_by_document=None):
     """One aligned requirement, built from the clauses filed under it."""
     by_doc = {}
     for row, topic_label in members:
@@ -352,7 +402,8 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved):
             -len(pair[0].get('body') or u'')))
         chosen = []
         for row, label in entries[:per_side]:
-            item = _item(row, saved)
+            item = _item(row, saved,
+                         (tables_by_document or {}).get(row['document_id']))
             item['topic'] = label
             chosen.append(item)
         cells[document_id] = chosen
@@ -360,10 +411,16 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved):
     missing = [document_id for document_id in doc_ids
                if document_id not in by_doc]
     differences = _differences(cells, present, doc_ids)
+    with_values = [document_id for document_id, items in cells.items()
+                   if any(item['values'] for item in items)]
     if missing:
         status = 'gap'
     elif differences:
         status = 'differ'
+    elif len(with_values) == 1:
+        # one code states numbers and the other states none: that is not
+        # agreement, it is a comparison that could not be made
+        status = 'unrated'
     else:
         status = 'same'
     return {

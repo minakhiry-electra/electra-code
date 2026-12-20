@@ -48,7 +48,7 @@ def test_a_table_by_name():
         result = search.search(connection, 'Table 310.16')
         equal('it is answered as a table', result['mode'], 'table')
         equal('one hit', len(result['hits']), 1)
-        equal('the number', result['hits'][0]['number'], '310.16')
+        equal('the number, as the code says it', result['hits'][0]['number'], 'Table 310.16')
     finally:
         connection.close()
         shutil.rmtree(folder, ignore_errors=True)
@@ -76,7 +76,8 @@ def test_stemming():
     try:
         result = search.search(connection, 'ampacity')
         numbers = [hit['number'] for hit in result['hits']]
-        check('the table of ampacities is found', '310.16' in numbers, numbers)
+        check('the table of ampacities is found',
+          any(n.endswith('310.16') for n in numbers), numbers)
         check('and the clause about it', '310.15' in numbers, numbers)
     finally:
         connection.close()

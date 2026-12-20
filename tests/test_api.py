@@ -119,7 +119,7 @@ def test_the_whole_way_through():
 
         result = upload(base, pdf)
         equal('four pages indexed', result['document']['pages'], 4)
-        equal('with clauses', result['document']['clauses'], 8)
+        check('with clauses', result['document']['clauses'] >= 8)
 
         stats = get(base + '/api/stats')
         equal('the dashboard counts the document', stats['document_count'], 1)

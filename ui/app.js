@@ -272,6 +272,12 @@ const STRINGS = {
   cmpGapCell: ['No matching clause in this code\'s library', 'مفيش بند مطابق في مكتبة الكود ده'],
   cmpDiffer: ['they differ', 'بيختلفوا'],
   cmpSame: ['they agree', 'متفقين'],
+  cmpUnrated: ['nothing to compare', 'مفيش حاجة تتقارن'],
+  cmpUnratedNote: ['One code states numbers here and the other states none, so this row is not agreement. Read both citations before deciding.',
+    'كود فيهم بيقول أرقام هنا والتاني مبيقولش، فالسطر ده مش اتفاق. اقرا المرجعين قبل ما تقرر.'],
+  cmpUnreadTitle: ['This document was not read as a code', 'المستند ده مقريش ككود'],
+  cmpUnreadHint: ['The indexer looked for numbered clauses (a number on its own line, a number followed by a sentence, lettered and roman sub-items) and for tables. It found none in these documents, so the comparison cannot be made from them. The text is still searchable.',
+    'الفهرس دوّر على بنود مرقّمة (رقم لوحده، أو رقم وراه جملة، وبنود بحروف وأرقام رومانية) وعلى الجداول. ملقاش حاجة في المستندات دي، فالمقارنة مش ممكنة منها. النص لسه قابل للبحث.'],
   cmpGap: ['No matching indexed clause found', 'مفيش بند مطابق في المكتبة'],
   cmpPossible: ['Possible matches, verify scope and exceptions at the cited pages',
     'مطابقة محتملة — راجع النطاق والاستثناءات في الصفحات المذكورة'],
@@ -727,6 +733,7 @@ function docLabel(document) {
 function cmpStatusText(status) {
   if (status === 'differ') return t('cmpDiffer');
   if (status === 'gap') return t('cmpGap');
+  if (status === 'unrated') return t('cmpUnrated');
   return t('cmpSame');
 }
 
@@ -743,6 +750,8 @@ function cmpRowNote(row, result) {
   if (row.status === 'gap') {
     const names = cmpMissingNames(row, result);
     note.textContent = t('cmpGapNote') + (names ? ' (' + names + ')' : '');
+  } else if (row.status === 'unrated') {
+    note.textContent = t('cmpUnratedNote');
   } else {
     note.textContent = t('cmpPossible');
   }
@@ -751,7 +760,7 @@ function cmpRowNote(row, result) {
 
 function cmpStatusClass(status) {
   if (status === 'differ') return 'warn';
-  if (status === 'gap') return 'dim';
+  if (status === 'gap' || status === 'unrated') return 'dim';
   return 'teal';
 }
 
@@ -834,6 +843,16 @@ async function renderCompare(view) {
   bar.append(summary);
   view.append(bar);
 
+  if ((result.unread_documents || []).length) {
+    const box = el('div', 'empty-state');
+    box.append(el('div', 'section-title', esc(t('cmpUnreadTitle'))));
+    (result.unread_documents || []).forEach((item) => {
+      box.append(el('p', null, esc(item.code + ' · ' + item.pages + ' ' +
+        t('pagesWord') + ' · ' + item.clauses + ' ' + t('clausesWord'))));
+    });
+    box.append(el('p', 'hint', esc(t('cmpUnreadHint'))));
+    view.append(box);
+  }
   if (!(result.rows || []).length) {
     view.append(el('div', 'empty-state', esc(t('cmpNoRows'))));
   } else if (state.cmpMode === 'table') {

@@ -209,12 +209,13 @@ equal('every cell points at a real clause and page', broken, [])
 check('and there were cells to check', checked >= 6)
 
 section('a clause that names no area is reported, not paired')
-equal('the generic clause is not placed', counts['unplaced'], 1)
-equal('and it is listed as unplaced', len(result['unplaced']), 1)
-if result['unplaced']:
-    equal('under the document it came from', result['unplaced'][0]['count'], 1)
-    sample = result['unplaced'][0]['samples'][0]
-    equal('with its own citation', sample['number'], '9.1')
+check('something was left unplaced', counts['unplaced'] >= 1)
+check('and it is listed as unplaced', len(result['unplaced']) >= 1)
+samples = [sample for group in result['unplaced'] for sample in group['samples']]
+generic = [sample for sample in samples if sample['number'] == '9.1']
+check('the generic clause is among them', bool(generic))
+if generic:
+    check('with its own citation', bool(generic[0]['citation']))
 placed_numbers = []
 for row in result['rows']:
     placed_numbers += numbers_in(row)

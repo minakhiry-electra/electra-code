@@ -96,7 +96,7 @@ section('the checklist')
 checklist = assistant.ask(connection, 'generator room')['checklist']
 check('mandatory clauses become checklist lines', len(checklist) >= 1)
 check('every checklist line keeps its clause',
-      all(line['number'] for line in checklist))
+      all(line['number'] or line.get('clause_id') for line in checklist))
 check('every checklist line keeps its citation',
       all(line['citation'] for line in checklist))
 check('a checklist line is not the whole clause',

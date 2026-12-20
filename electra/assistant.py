@@ -308,6 +308,20 @@ UNIT_ALIASES = {
 }
 
 
+# a unit conversion or a footnote marker is not a requirement value
+CONVERSION_NOTE = re.compile(
+    r'(?:one|1|a)\s+(?:foot|inch|metre|meter|yard)\s*=\s*[0-9.,]+\s*'
+    r'(?:mm|cm|m|ft|in)\b|'
+    r'[0-9.,]+\s*(?:mm|cm|m|ft|in)\s*=\s*[0-9.,]+\s*(?:mm|cm|m|ft|in)\b|'
+    r'(?:Note|NOTE)\s*:(?:[^.]|\.(?=[0-9]))*\.',
+    re.IGNORECASE)
+
+
+def _without_conversions(text):
+    """Drop the sentences that only convert units or carry a note marker."""
+    return CONVERSION_NOTE.sub(u' ', text)
+
+
 def extract_values(text):
     """Every number-with-a-unit in a piece of text, as written.
 
@@ -316,7 +330,8 @@ def extract_values(text):
     matters — the engineer compares the numbers themselves.
     """
     found = []
-    for match in VALUE_RE.finditer(text or ''):
+    text = _without_conversions(text or '')
+    for match in VALUE_RE.finditer(text):
         number = match.group(1).replace(',', '.')
         unit = re.sub(r'\s+', ' ', match.group(2).lower())
         unit = UNIT_ALIASES.get(unit, match.group(2))

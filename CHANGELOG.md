@@ -7,6 +7,21 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.9
+
+- en: The parser reads the numbering real codes use: a number on its own line, a number followed by a long sentence instead of a short title, and sub-items in letters, numbers and roman numerals. The two OSHA sections that produced zero clauses now produce 51 and 126.
+- ar: القارئ بقى يفهم الترقيم اللي الكودات الحقيقية بتستخدمه: رقم لوحده في سطر، أو رقم وراه جملة طويلة مش عنوان قصير، وبنود فرعية بحروف وأرقام وأرقام رومانية. البندين بتوع OSHA اللي ماكانوش بيدّوا ولا بند بقوا ٥١ و١٢٦ بند.
+- en: Tables are findings of their own: caption, rows and footnotes stay with the table instead of being poured into the clause above it, and the table cites back to its own page. Table K-1 and Table S-1 now exist as tables.
+- ar: الجداول بقت بنود لوحدها: عنوانها وصفوفها وحواشيها بتفضل معاها بدل ما تتكب في البند اللي فوقها، والجدول بيرجع لصفحته. Table K-1 وTable S-1 بقوا موجودين كجداول.
+- en: Text that cannot be attributed to a numbered block is its own unplaced block with its page, so the clause above it keeps its real body.
+- ar: أي نص مينفعش ينتسب لبند مرقّم بقى بلوك لوحده مش متصنّف وبصفحته، فالبند اللي فوقه بيفضل بجسمه الحقيقي.
+- en: A unit conversion or a note is never read as a requirement value: "one foot = 0.3048m" no longer appears as a clearance.
+- ar: تحويل وحدة أو حاشية عمره ما يتقرا كقيمة مطلوبة: "one foot = 0.3048m" مبقاش يظهر كمسافة.
+- en: A row where one code states numbers and the other states none is marked "nothing to compare" instead of "they agree", and a document that could not be read as a code is named on the comparison screen instead of "nothing to line up".
+- ar: السطر اللي كود فيه بيقول أرقام والتاني مبيقولش بقى مكتوب فيه "مفيش حاجة تتقارن" بدل "متفقين"، والمستند اللي مقريش ككود بيتسمى في شاشة المقارنة بدل "مفيش حاجة تتصف".
+- en: Measured on two real OSHA sections: 1926.403(i)(1)(i) and 1910.303(g)(1)(i) now meet in one row as possible matches, both tables exist, and every citation resolves to its clause, page and printed page. What is still coarse: one row per work area mixes several clauses, table cells are not yet carried into the row as values, and one table caption is duplicated.
+- ar: بالقياس على بندين OSHA حقيقيين: 1926.403(i)(1)(i) و1910.303(g)(1)(i) بقوا في سطر واحد كمطابقة محتملة، والجدولين موجودين، وكل مرجع بيرجع لبنده وصفحته ورقم الصفحة المطبوع. اللي لسه خشن: السطر بيتجمع على مستوى المجال فبيخلط بنود كتير، وخلايا الجداول لسه مش بتتنقل للسطر كقيم، وعنوان جدول واحد مكرر.
+
 ## 0.8.8
 
 - en: Pick ten files or one: they all go into a queue and are indexed one after another, with a row for each file instead of one progress line for the lot.
