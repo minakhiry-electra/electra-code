@@ -651,7 +651,7 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
         present.append(document_id)
     missing = [document_id for document_id in doc_ids
                if document_id not in by_doc]
-    table_findings = _table_findings(cells, doc_ids)
+    table_findings, table_unpaired = _table_findings(cells, doc_ids)
     table_differences = [entry for entry in table_findings
                          if not entry['agree']]
     differences = _differences(cells, present, doc_ids) + table_differences
@@ -665,6 +665,10 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
     elif len(with_values) == 1:
         # one code states numbers and the other states none: that is not
         # agreement, it is a comparison that could not be made
+        status = 'unrated'
+    elif table_unpaired:
+        # a condition that could not be paired means part of the row was never
+        # compared, so the row cannot be called anything
         status = 'unrated'
     elif table_findings and not stated:
         # the tables agree row by row and condition by condition, but neither
@@ -686,7 +690,9 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
                   else 'possible_match'),
         'cells': cells,
         'tables': table_findings,
-        'table_reason': ('tables_agree_condition_not_stated'
+        'table_unpaired': table_unpaired,
+        'table_reason': ('tables_conditions_unpaired' if table_unpaired
+                         else 'tables_agree_condition_not_stated'
                          if table_findings and not stated
                          else u''),
         'missing': missing,
@@ -721,7 +727,12 @@ def _condition_map(left_conditions, right_conditions):
 
 
 def _table_findings(cells, doc_ids):
-    """Compare table cells only where the row and the condition are the same."""
+    """Compare table cells only where the row and the condition are the same.
+
+    Returns the findings and the conditions that could not be paired at all: a
+    condition dropped in silence would leave the row looking compared when part
+    of it never was.
+    """
     per_document = {}
     for document_id, items in cells.items():
         for item in items:
@@ -730,15 +741,18 @@ def _table_findings(cells, doc_ids):
                     continue
                 per_document.setdefault(document_id, []).append(lookup)
     if len(per_document) < 2:
-        return []
+        return [], []
     findings = []
+    unpaired = []
     for index, left_id in enumerate(doc_ids):
         for right_id in doc_ids[index + 1:]:
             for left in per_document.get(left_id, []):
                 for right in per_document.get(right_id, []):
-                    findings.extend(_compare_tables(left, right, left_id,
-                                                    right_id))
-    return findings
+                    found, missing = _compare_tables(left, right, left_id,
+                                                     right_id)
+                    findings.extend(found)
+                    unpaired.extend(missing)
+    return findings, unpaired
 
 
 def _compare_tables(left, right, left_id, right_id):
@@ -753,6 +767,21 @@ def _compare_tables(left, right, left_id, right_id):
     right_rows = {row['label']: row for row in right.get('rows') or []}
     stated = bool(left.get('condition')) and bool(right.get('condition'))
     findings = []
+    unpaired = []
+    paired_left = set(pair[0] for pair in pairs)
+    paired_right = set(pair[1] for pair in pairs)
+    for condition in left.get('conditions') or []:
+        if condition.get('label') not in paired_left:
+            unpaired.append({'side': left_id,
+                             'condition': condition.get('label'),
+                             'text': condition.get('text') or u'',
+                             'table': left.get('table') or u''})
+    for condition in right.get('conditions') or []:
+        if condition.get('label') not in paired_right:
+            unpaired.append({'side': right_id,
+                             'condition': condition.get('label'),
+                             'text': condition.get('text') or u'',
+                             'table': right.get('table') or u''})
     for label in sorted(set(left_rows) & set(right_rows)):
         for left_label, right_label, basis in pairs:
             left_cells = [cell for cell in left_rows[label]['cells']
@@ -793,7 +822,7 @@ def _compare_tables(left, right, left_id, right_id):
                 'conditions_stated': stated,
                 'documents': [left_id, right_id],
             })
-    return findings
+    return findings, unpaired
 
 
 def _cell_agreement(left_cells, right_cells):

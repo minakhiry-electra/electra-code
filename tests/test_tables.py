@@ -287,4 +287,75 @@ if row_with_values is not None:
           bool(first['unit']), first)
     check('and the table it came from', bool(first['table']), first)
 
+section('an exception printed after the primary sentence is never hidden')
+PRIMARY = ('Exposed live parts on one side and no live or grounded parts on the '
+           'other side.')
+EXCEPTION = (' Exception: this condition does not apply where the equipment is '
+             'accessible to unqualified persons.')
+with_exception = PRIMARY + EXCEPTION
+matched, basis, reason = tables.compare_signatures(PRIMARY, with_exception)
+equal('a match on the primary phrase alone is refused', matched, False)
+equal('and the reason names the exception', reason, 'note_states_an_exception')
+check('and the exception travels with the refusal so it can be shown',
+      any('accessible to unqualified' in line for line in basis), basis)
+matched, basis, reason = tables.compare_signatures(with_exception,
+                                                   with_exception)
+equal('two notes that print the same exception do match', matched, True)
+check('and the exception is part of what they matched on',
+      any('the same exception' in line for line in basis), basis)
+other_exception = PRIMARY + (' Exception: this condition does not apply to '
+                             'installations built before 1981.')
+matched, basis, reason = tables.compare_signatures(with_exception,
+                                                   other_exception)
+equal('two different exceptions do not match', matched, False)
+equal('and the reason says the exceptions differ', reason, 'exceptions_differ')
+
+section('a band that only partly overlaps says which part')
+matched, basis, reason = tables.compare_signatures(
+    'Live parts on one side and grounded parts on the other, 0-600 volts.',
+    'Live parts on one side and grounded parts on the other, 0-150 volts.')
+equal('overlapping bands match', matched, True)
+check('and the basis names the overlapping part only',
+      any('bands overlap at 0-150 V only' in line for line in basis), basis)
+check('and never says the whole band is the same',
+      not any('the same band' in line for line in basis), basis)
+matched, basis, reason = tables.compare_signatures(
+    'Live parts on one side and grounded parts on the other, 0-150 volts.',
+    'Live parts on one side and grounded parts on the other, 0-150 volts.')
+check('the same band is still called the same band',
+      any('the same band 0-150 V' in line for line in basis), basis)
+
+section('a condition that could not be paired is never dropped in silence')
+one_conditions = [dict(condition) for condition in one['conditions']]
+two_conditions = [dict(condition) for condition in two['conditions']]
+for condition in two_conditions:
+    if condition['label'] == 'A':
+        condition['text'] = condition['text'] + EXCEPTION
+
+
+def lookup_for(table_name, conditions, rows, notes, conversions):
+    return {'table': table_name, 'resolved': True, 'scope_from': 'table',
+            'condition': None, 'condition_basis': [], 'condition_reason': '',
+            'conditions': conditions, 'rows': rows, 'notes': notes,
+            'conversions': conversions, 'citation': table_name, 'via': u''}
+
+
+cells = {1: [{'tables': [lookup_for('X-1', one_conditions, one['rows'],
+                                    one['notes'], one['conversions'])]}],
+         2: [{'tables': [lookup_for('Y-1', two_conditions, two['rows'],
+                                    two['notes'], two['conversions'])]}]}
+findings, unpaired = align._table_findings(cells, [1, 2])
+paired = sorted(set(tuple(finding['conditions']) for finding in findings))
+equal('only the conditions that still agree are paired',
+      paired, [('b', 'B'), ('c', 'C')])
+equal('and each of them is compared in both rows', len(findings), 4)
+equal('both sides of the unpaired condition are reported', len(unpaired), 2)
+equal('and they are named',
+      sorted(entry['condition'] for entry in unpaired), ['A', 'a'])
+carrier = [entry for entry in unpaired if entry['condition'] == 'A']
+check('with the text that stopped it',
+      carrier and 'accessible to unqualified' in carrier[0]['text'], carrier)
+check('nothing in the paired rows claims the exception condition agreed',
+      all('A' != pair[1] for pair in paired), paired)
+
 finish('test_tables.py')

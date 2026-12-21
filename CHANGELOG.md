@@ -7,6 +7,17 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.13
+
+- en: An exception or an alternative printed after a condition's primary sentence is part of that condition. A clause that matches only the primary phrase is not paired with it: the row stays unrated and names the exception that stopped the match.
+- ar: أي استثناء أو بديل مطبوع بعد الجملة الأساسية للشرط بقى جزء من الشرط. البند اللي بيتطابق مع الجملة الأساسية بس مبقاش يتقابل معاه: السطر بيفضل مش متقارن وبيسمّي الاستثناء اللي منع المطابقة.
+- en: When both codes print the same exception, it travels with the pair and is shown as part of what they matched on. On the OSHA pair, both codes' "insulated wire or busbars at not over 300 volts are not considered live parts" is now carried with the (a)=A pair.
+- ar: لما الكودين يطبعوا نفس الاستثناء، بيتنقل مع المطابقة وبيتعرض كجزء من اللي اتطابقوا عليه. على زوج OSHA، جملة «الأسلاك أو البارات المعزولة عند ٣٠٠ فولت أو أقل مش بتتحسب أجزاء حية» بقت بتتنقل مع مطابقة (a)=A.
+- en: A condition that could not be paired at all is listed on the row, with its text, instead of being dropped: no row looks fully compared when part of it was not.
+- ar: أي شرط ماقدرش يتطابق خالص بيتسجل على السطر بنصه بدل ما يتشال: مفيش سطر بيبان متقارن بالكامل وهو مش كده.
+- en: A band that only partly overlaps now says which part both cover ("bands overlap at 0-150 V only") instead of implying the whole band agrees.
+- ar: النطاق اللي بيتقاطع جزئياً بقى بيقول الجزء المشترك («النطاقين بيتقاطعوا عند ٠-١٥٠ فولت بس») بدل ما يوحي إن النطاق كله متفق.
+
 ## 0.8.12
 
 - en: Two codes' conditions are matched on what they describe, not on the words they use: which side is live and which is grounded or clear, both sides, the operator between, any voltage or current band each states, and the nouns that name the equipment. The same condition written in another code's own words pairs up; two conditions that genuinely differ do not.

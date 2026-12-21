@@ -587,3 +587,8 @@ html[dir="rtl"] .cmp-topic{direction:ltr;text-align:right;unicode-bidi:plaintext
   margin-top: 6px; }
 .cmp-fromtable .chip { font-size: 11.5px; padding: 2px 7px; }
 .cmp-tablebasis { font-size: 11.5px; opacity: .85; }
+
+/* conditions that could not be paired at all */
+.cmp-unpaired-tables { margin: 6px 0 2px; }
+.cmp-unpaired-condition { display: flex; gap: 8px; align-items: baseline;
+  font-size: 11.5px; color: var(--muted); }

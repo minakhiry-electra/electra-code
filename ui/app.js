@@ -310,6 +310,10 @@ const STRINGS = {
   cmpWhyOtherSide: ['one says the opposite side is grounded, the other says it is clear.', 'واحد بيقول الناحية التانية مؤرضة والتاني بيقول فاضية.'],
   cmpWhyNouns: ['nothing the two name matches, so no cell is paired.', 'مفيش حاجة متطابقة في اللي الاتنين بيسمّوه، فمفيش خلية بتتقابل.'],
   cmpWhyNoRow: ['the clause states a voltage the table has no row for.', 'البند بيقول جهد مفيش له صف في الجدول.'],
+  cmpWhyException: ['this condition carries an exception printed after it, and the other side does not, so nothing is picked.', 'الشرط ده وراه استثناء مطبوع، والناحية التانية مفيهاش، فمفيش حاجة بتتختار.'],
+  cmpWhyExceptionsDiffer: ['the two print different exceptions, so nothing is picked.', 'الاتنين مطبوع عندهم استثناءات مختلفة، فمفيش حاجة بتتختار.'],
+  cmpTableUnpaired: ['Conditions that could not be paired', 'شروط ماقدرتش أطابقها'],
+  cmpTableUnpairedReason: ['Part of this row was never compared, so the row is not called anything.', 'جزء من السطر ده ماتقارنش، فالسطر مش بيتحسب حاجة.'],
   cmpTableReason: ['The two tables agree condition by condition, but neither clause says which condition it applies under, so this row is not called agreement.',
     'الجدولين متطابقين شرط بشرط، بس مفيش بند فيهم بيقول تحت أنهي شرط، فالسطر ده مش بيتحسب اتفاق.'],
   cmpAspectOnRow: ['aspects', 'جوانب'],
@@ -797,6 +801,9 @@ function cmpRowNote(row, result) {
   if (row.status === 'gap') {
     const names = cmpMissingNames(row, result);
     note.textContent = t('cmpGapNote') + (names ? ' (' + names + ')' : '');
+  } else if (row.status === 'unrated' && row.table_reason ===
+             'tables_conditions_unpaired') {
+    note.textContent = t('cmpTableUnpairedReason');
   } else if (row.status === 'unrated' && row.table_reason) {
     note.textContent = t('cmpTableReason');
   } else if (row.status === 'unrated') {
@@ -894,6 +901,8 @@ function cmpTableBlock(lookup) {
       other_side_differs: 'cmpWhyOtherSide',
       no_shared_nouns: 'cmpWhyNouns',
       no_row_for_that_voltage: 'cmpWhyNoRow',
+      note_states_an_exception: 'cmpWhyException',
+      exceptions_differ: 'cmpWhyExceptionsDiffer',
     }[lookup.condition_reason];
     if (why) wrap.append(el('div', 'hint', esc(t(why))));
   }
@@ -1126,11 +1135,27 @@ function renderUnplaced(view, result) {
   view.append(list);
 }
 
+function cmpUnpaired(row) {
+  const items = row.table_unpaired || [];
+  if (!items.length) return null;
+  const box = el('div', 'cmp-unpaired-tables');
+  box.append(el('div', 'hint', esc(t('cmpTableUnpaired'))));
+  items.forEach((item) => {
+    const line = el('div', 'cmp-unpaired-condition');
+    line.append(el('span', 'req-no', esc(item.table + ' ' + item.condition)));
+    line.append(el('span', 'snip', esc(item.text || '')));
+    box.append(line);
+  });
+  return box;
+}
+
 function renderCompareColumns(view, result) {
   result.rows.forEach((row) => {
     const wrap = el('div', 'cmp-row');
     wrap.append(cmpRowHead(row, result));
     wrap.append(cmpRowNote(row, result));
+    const unpaired = cmpUnpaired(row);
+    if (unpaired) wrap.append(unpaired);
     const grid = el('div', 'compare');
     result.documents.forEach((document) => {
       const col = el('div', 'col');

@@ -414,6 +414,44 @@ def first_sentence(text):
     return raw
 
 
+# a sentence after the primary one that changes who or what the condition
+# covers: an alternative configuration, an exclusion, or an exception
+EXCEPTION = re.compile(r'\bexcept\b|\bunless\b|\bdoes\s+not\s+apply\b|'
+                       r'\bshall\s+not\s+apply\b|\bnot\s+required\b|'
+                       r'\bexcluded?\b|\bare\s+not\s+considered\b|'
+                       r'\bnot\s+considered\b|\bneed\s+not\b', re.IGNORECASE)
+ALTERNATIVE = re.compile(r'\bor\b[^.]{0,90}\b(?:both\s+sides|one\s+side|'
+                         r'other\s+side)\b', re.IGNORECASE)
+
+
+def later_text(text):
+    """What a condition's note says after the sentence that states it."""
+    raw = (text or u'').strip()
+    cut = re.search(r'\.\s+[A-Z]', raw)
+    if cut:
+        return raw[cut.start() + 1:]
+    return u''
+
+
+def qualifiers(text):
+    """Sentences that change what the primary sentence covers.
+
+    A condition's note often ends with "... or exposed live parts on both sides
+    effectively guarded by insulating material", "except where ...", "does not
+    apply to ...". Those change the requirement, so a match made on the primary
+    sentence alone would hide them. They are carried with the condition and
+    matched separately, never dropped.
+    """
+    found = []
+    for sentence in re.split(r'(?<=\.)\s+', later_text(text)):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        if EXCEPTION.search(sentence) or ALTERNATIVE.search(sentence):
+            found.append(sentence)
+    return found
+
+
 def signature(text):
     """What a condition says, in the parts that decide whether it applies.
 
@@ -462,6 +500,7 @@ def signature(text):
         'operator': 'operator' in found,
         'nouns': nouns,
         'ranges': ranges,
+        'qualifiers': qualifiers(text),
         'words': found,
     }
 
@@ -472,6 +511,53 @@ def _range_overlap(left, right):
             if low_a <= high_b and high_a >= low_b:
                 return True
     return False
+
+
+def _band_text(band):
+    low, high = band
+    return u'%s-%s V' % (_pretty(low), _pretty(high))
+
+
+def _clip(text, limit):
+    text = re.sub(r'\s+', u' ', text or u'').strip()
+    return text if len(text) <= limit else text[:limit - 1] + u'…'
+
+
+def _pretty(value):
+    if value is None:
+        return u'?'
+    if float(value) == int(value):
+        return unicode(int(value)) if str is bytes else str(int(value))
+    return str(value)
+
+
+def _overlap(left, right):
+    """The part of the band two conditions both cover, or None."""
+    best = None
+    for low_a, high_a in left:
+        for low_b, high_b in right:
+            low, high = max(low_a, low_b), min(high_a, high_b)
+            if low <= high and (best is None or (high - low) > (best[1] - best[0])):
+                best = (low, high)
+    return best
+
+
+def _qualifiers_agree(left, right):
+    """Two notes with exceptions only match when they carry the same ones."""
+    for sentence in left:
+        words = _words(sentence)
+        if not words:
+            continue
+        best = 0.0
+        for other in right:
+            theirs = _words(other)
+            if not theirs:
+                continue
+            share = float(len(words & theirs)) / float(len(words | theirs))
+            best = max(best, share)
+        if best < 0.6:
+            return False, sentence
+    return True, left[0] if left else u''
 
 
 def compare_signatures(left_text, right_text):
@@ -509,9 +595,27 @@ def compare_signatures(left_text, right_text):
     if left['operator'] and right['operator']:
         basis.append('operator between')
     if left['ranges'] and right['ranges']:
-        if not _range_overlap(left['ranges'], right['ranges']):
+        overlap = _overlap(left['ranges'], right['ranges'])
+        if overlap is None:
             return False, [], 'range_differs'
-        basis.append('the same voltage band')
+        # a band that only partly overlaps is not the same band: say which part
+        # both cover, so nothing implies the whole range was compared
+        if (sorted(left['ranges']) == sorted(right['ranges'])
+                or left['ranges'] == right['ranges']):
+            basis.append('the same band ' + _band_text(overlap))
+        else:
+            basis.append('bands overlap at ' + _band_text(overlap) + ' only')
+    # an exception or an alternative printed after the primary sentence is part
+    # of the condition: a match on the primary phrase alone would hide it
+    if bool(left['qualifiers']) != bool(right['qualifiers']):
+        carried = (left['qualifiers'] or right['qualifiers'])[0]
+        return False, [carried], 'note_states_an_exception'
+    if left['qualifiers'] and right['qualifiers']:
+        agree, sentence = _qualifiers_agree(left['qualifiers'],
+                                            right['qualifiers'])
+        if not agree:
+            return False, [sentence], 'exceptions_differ'
+        basis.append('the same exception: ' + _clip(sentence, 90))
     shared = left['nouns'] & right['nouns']
     if not shared:
         return False, [], 'no_shared_nouns'
