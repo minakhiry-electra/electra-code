@@ -581,3 +581,9 @@ html[dir="rtl"] .cmp-topic{direction:ltr;text-align:right;unicode-bidi:plaintext
   color: var(--muted); }
 .cmp-tablenote.units { opacity: .75; }
 .cmp-tableline { margin: 6px 0 0; }
+
+/* values a clause was told to read from a table */
+.cmp-fromtable { display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
+  margin-top: 6px; }
+.cmp-fromtable .chip { font-size: 11.5px; padding: 2px 7px; }
+.cmp-tablebasis { font-size: 11.5px; opacity: .85; }

@@ -7,6 +7,19 @@ internet connection.
 الأحدث الأول. كل نسخة نزلت واللي اتغير فيها، بالإنجليزي والعربي. البرنامج بيقرا
 الملف ده بنفسه، فالشاشة شغالة من غير نت.
 
+## 0.8.12
+
+- en: Two codes' conditions are matched on what they describe, not on the words they use: which side is live and which is grounded or clear, both sides, the operator between, any voltage or current band each states, and the nouns that name the equipment. The same condition written in another code's own words pairs up; two conditions that genuinely differ do not.
+- ar: شروط الكودين بقت بتتقابل على اللي بوصفه مش على كلماتها: أنهي ناحية حية وأنهي مؤرضة أو فاضية، الناحيتين، الفني في النص، وأي نطاق جهد أو تيار بيقولوه، والأسماء اللي بتسمّي المعدة. نفس الشرط بكلام كود تاني بيتطابق، والشرطين المختلفين فعلاً مبيتطابقوش.
+- en: Every match shows what it was matched on, in words a person can check: "one side against the other", "grounded parts opposite", "the same voltage band", and the nouns both used. A pairing can be read and argued with instead of taken on trust.
+- ar: كل مطابقة بتورّي اتطابقت على إيه بكلام يتقرا: «ناحية مقابل الناحية التانية»، «أجزاء مؤرضة في المقابل»، «نفس نطاق الجهد»، والكلمات المشتركة. تقدر تراجع المطابقة وتختلف معاها بدل ما تاخدها على الثقة.
+- en: Nothing is matched on silence. When the configuration or the band does not agree, or a clause never says which situation it is in, the row stays unrated and the screen names the part it could not match instead of picking a cell.
+- ar: مفيش مطابقة على السكوت. لما الحالة أو النطاق ميتفقوش، أو البند مبيقولش هو في أنهي حالة، السطر بيفضل مش متقارن والشاشة بتسمّي الجزء اللي مش قادرة تطابقه بدل ما تختار خلية.
+- en: Values a clause was told to read from a table now appear in the row itself, each with its voltage band, its condition and its unit, so the number is there without opening the table block. The block stays for the notes and the citations.
+- ar: القيم اللي البند اتقاله يقراها من جدول بقت بتظهر في السطر نفسه، كل واحدة بنطاق الجهد والشرط والوحدة، فالرقم موجود من غير ما تفتح بلوك الجدول. والبلوك فضل للحواشي والمراجع.
+- en: Measured on the OSHA pair: the six like conditions across Table K-1 and Table S-1 still pair ((a)=A, (b)=B, (c)=C) and still agree in feet. A paraphrase of the same condition in other words now matches, and a genuinely different band or a different side does not. What it still cannot do: a condition that describes a situation none of the table's conditions names stays unrated, a clause that never says its configuration is given no column, and tables whose columns print no condition line are read for rows and notes but not compared condition by condition.
+- ar: بالقياس على زوج OSHA: الست شروط المتشابهة بين Table K-1 وTable S-1 لسه بتتطابق ((a)=A و(b)=B و(c)=C) ولسه متطابقة بالقدم. وإعادة صياغة نفس الشرط بكلام تاني بقت تتطابق، والنطاق المختلف فعلاً أو الناحية المختلفة مبيتطابقوش. واللي لسه مش قادر عليه: شرط بيوصف حالة مفيش شرط في الجدول بيسميها بيفضل مش متقارن، والبند اللي مبيقولش حالته مفيش عمود بيتختار له، والجداول اللي أعمدةها مفيهاش سطر شروط بتتقري صفوفها وحواشيها بس مش بتتقارن شرط بشرط.
+
 ## 0.8.11
 
 - en: A clause that says "not less than indicated in Table K-1" now shows the numbers that apply to it, beside it: the table's own rows, the conditions printed over its columns, the unit each cell was printed in, and the table's notes kept with it. The rows carried are the ones the clause's own scope covers.

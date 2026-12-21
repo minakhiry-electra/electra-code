@@ -303,6 +303,13 @@ const STRINGS = {
   cmpTableAgree: ['Like conditions agree', 'الشروط المتشابهة متطابقة'],
   cmpTableDiffer: ['Like conditions differ', 'الشروط المتشابهة مختلفة'],
   cmpTableCount: ['of', 'من'],
+  cmpTableMatchedOn: ['matched on', 'اتطابق على'],
+  cmpTableValuesFrom: ['from the table', 'من الجدول'],
+  cmpWhyConfiguration: ['this clause never says which situation it is in, so no column of the table is picked.', 'البند مبيقولش هو في أنهي حالة، فمفيش عمود من الجدول بيتختار.'],
+  cmpWhyRange: ['the two state different bands, so nothing is compared.', 'الاتنين بيقولوا نطاقين مختلفين، فمفيش مقارنة.'],
+  cmpWhyOtherSide: ['one says the opposite side is grounded, the other says it is clear.', 'واحد بيقول الناحية التانية مؤرضة والتاني بيقول فاضية.'],
+  cmpWhyNouns: ['nothing the two name matches, so no cell is paired.', 'مفيش حاجة متطابقة في اللي الاتنين بيسمّوه، فمفيش خلية بتتقابل.'],
+  cmpWhyNoRow: ['the clause states a voltage the table has no row for.', 'البند بيقول جهد مفيش له صف في الجدول.'],
   cmpTableReason: ['The two tables agree condition by condition, but neither clause says which condition it applies under, so this row is not called agreement.',
     'الجدولين متطابقين شرط بشرط، بس مفيش بند فيهم بيقول تحت أنهي شرط، فالسطر ده مش بيتحسب اتفاق.'],
   cmpAspectOnRow: ['aspects', 'جوانب'],
@@ -824,9 +831,38 @@ function cmpCell(item) {
     });
     block.append(row);
   }
+  if ((item.table_values || []).length) {
+    const from = el('div', 'cmp-fromtable');
+    from.append(el('span', 'hint', esc(t('cmpTableValuesFrom'))));
+    item.table_values.slice(0, 8).forEach((value) => {
+      const chip = el('span', 'chip teal',
+        esc((value.row || '') + ' · ' + (value.condition || '') + ' ' +
+          (value.value || '') + ' ' + (value.unit || '')).trim());
+      chip.title = value.table + ' · ' + value.citation;
+      from.append(chip);
+    });
+    block.append(from);
+  }
   (item.tables || []).forEach((lookup) => block.append(cmpTableBlock(lookup)));
   block.onclick = () => openClause(item);
   return block;
+}
+
+const CMP_BASIS_AR = {
+  'both sides': 'الناحيتين',
+  'one side against the other': 'ناحية مقابل الناحية التانية',
+  'nothing live or grounded opposite': 'مفيش حاجة حية أو مؤرضة في المقابل',
+  'grounded parts opposite': 'أجزاء مؤرضة في المقابل',
+  'guarded or insulated': 'محمية أو معزولة',
+  'operator between': 'الفني في النص',
+  'the same voltage band': 'نفس نطاق الجهد',
+};
+
+function basisText(line) {
+  if (state.lang !== 'ar') return line;
+  if (CMP_BASIS_AR[line]) return CMP_BASIS_AR[line];
+  if (line.indexOf('shares ') === 0) return 'كلمات مشتركة: ' + line.slice(7);
+  return line;
 }
 
 function cmpTableBlock(lookup) {
@@ -852,6 +888,18 @@ function cmpTableBlock(lookup) {
         .map((condition) => condition.label).join('') || '')));
   } else {
     wrap.append(el('div', 'hint', esc(t('cmpTableConditionNone'))));
+    const why = {
+      configuration_not_stated: 'cmpWhyConfiguration',
+      range_differs: 'cmpWhyRange',
+      other_side_differs: 'cmpWhyOtherSide',
+      no_shared_nouns: 'cmpWhyNouns',
+      no_row_for_that_voltage: 'cmpWhyNoRow',
+    }[lookup.condition_reason];
+    if (why) wrap.append(el('div', 'hint', esc(t(why))));
+  }
+  if ((lookup.condition_basis || []).length) {
+    wrap.append(el('div', 'hint', esc(t('cmpTableMatchedOn') + ': ' +
+      lookup.condition_basis.map(basisText).join(' · '))));
   }
   const rows = el('div', 'cmp-tablerows');
   (lookup.rows || []).forEach((row) => {
@@ -1013,6 +1061,21 @@ async function renderCompare(view) {
       line.innerHTML = esc(t('cmpTableAgree')) + ': <b>' + totals.agree +
         '</b> · ' + esc(t('cmpTableDiffer')) + ': <b>' + totals.differ + '</b>';
       view.append(line);
+      const pairs = [];
+      (result.rows || []).forEach((row) => {
+        (row.tables || []).forEach((finding) => {
+          if ((finding.matched_on || []).length) {
+            pairs.push(finding.row + ' · ' + finding.conditions[0] + '=' +
+              finding.conditions[1] + ' · ' +
+              finding.matched_on.map(basisText).join(', '));
+          }
+        });
+      });
+      if (pairs.length) {
+        const basisLine = el('p', 'hint cmp-tablebasis',
+          esc(t('cmpTableMatchedOn') + ': ' + pairs.slice(0, 6).join(' | ')));
+        view.append(basisLine);
+      }
     }
   }
 

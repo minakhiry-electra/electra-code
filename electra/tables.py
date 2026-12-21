@@ -338,37 +338,229 @@ def _words(text):
     return found
 
 
+# Two codes say the same thing in different words: earthed for grounded,
+# energised for live, apparatus for equipment. The matcher works on these
+# canonical words, so word order and vocabulary do not decide a match.
+SYNONYMS = {
+    'live': 'live', 'energized': 'live', 'energised': 'live', 'alive': 'live',
+    'dead': 'dead', 'deenergized': 'dead', 'deenergised': 'dead',
+    'grounded': 'grounded', 'grounding': 'grounded', 'earthed': 'grounded',
+    'earthing': 'grounded', 'ground': 'grounded',
+    'guarded': 'guarded', 'insulated': 'guarded', 'insulating': 'guarded',
+    'insulation': 'guarded', 'barrier': 'guarded', 'enclosed': 'guarded',
+    'part': 'parts', 'parts': 'parts',
+    'side': 'sides', 'sides': 'sides',
+    'space': 'space', 'spaces': 'space', 'clearance': 'space',
+    'clearances': 'space', 'distance': 'space', 'distances': 'space',
+    'depth': 'space', 'width': 'space',
+    'work': 'working', 'working': 'working',
+    'equipment': 'equipment', 'apparatus': 'equipment',
+    'switchgear': 'equipment', 'installation': 'equipment',
+    'panelboard': 'panelboard', 'panelboards': 'panelboard',
+    'switchboard': 'switchboard', 'switchboards': 'switchboard',
+    'conductor': 'conductor', 'conductors': 'conductor', 'cable': 'conductor',
+    'cables': 'conductor',
+    'indoor': 'indoor', 'inside': 'indoor', 'interior': 'indoor',
+    'outdoor': 'outdoor', 'outside': 'outdoor', 'exterior': 'outdoor',
+    'wet': 'wet', 'damp': 'wet', 'humid': 'wet',
+    'metal': 'metal', 'metallic': 'metal',
+    'floor': 'floor', 'flooring': 'floor',
+}
+
+# words that carry no part of a condition's meaning
+GENERIC = set(u"""exposed condition conditions following follow case cases
+where when which with without other another such same each every only also
+than then there their they them this that these those from into over under
+between within shall must may can should would could will have has been being
+provide provided providing require required requires state states stated
+person persons operate operating operated use used using""".split())
+
+SIDES_BOTH = re.compile(r'\bboth\s+sides\b|\bopposite\s+sides\b|'
+                        r'\beither\s+side\b', re.IGNORECASE)
+SIDES_OTHER = re.compile(r'\bone\s+side\b[^.]{0,120}?\b(?:other|opposite)\s+side\b|'
+                         r'\bone\s+side\b[^.]{0,120}?\b(?:other|opposite)\b',
+                         re.IGNORECASE)
+# a negation only counts when it sits on the live or grounded parts: "shall
+# not be less than" is not a statement about which side is clear
+NEGATED_PARTS = re.compile(r'\b(?:no|without|non[-\s]?)\s+(?:\w+\s+){0,3}'
+                           r'(?:live|grounded|energized|energised|earthed|'
+                           r'exposed)\b', re.IGNORECASE)
+RANGE_IN_TEXT = re.compile(r'\b(\d[\d,]*(?:\.\d+)?)\s*[-\u2013]\s*'
+                           r'(\d[\d,]*(?:\.\d+)?)\b')
+
+
+def _canon(word):
+    word = (word or u'').lower()
+    return SYNONYMS.get(word, word)
+
+
+def _canon_words(text):
+    return [_canon(word) for word in re.findall(r'[a-z]+', (text or u'').lower())]
+
+
+def first_sentence(text):
+    """The part of a condition's note that states the condition itself.
+
+    A printed condition often runs on into a qualification ("... or exposed
+    live parts on both sides effectively guarded by insulating material") or a
+    second sentence about wire at not over 300 volts. Those are limits on the
+    condition, not a second configuration, and reading them as one makes a
+    condition look like two different ones at once.
+    """
+    raw = (text or u'').strip()
+    cut = re.search(r'\.\s+[A-Z]', raw)
+    if cut:
+        return raw[:cut.start() + 1]
+    return raw
+
+
+def signature(text):
+    """What a condition says, in the parts that decide whether it applies.
+
+    Three things decide it: which side is live and which side is grounded or
+    clear (the configuration), any number the condition states (a voltage or a
+    current), and the nouns that name the equipment and the place. The words
+    around them are not what makes two conditions the same, so they are not
+    what the match is made on.
+    """
+    raw = first_sentence(text)
+    words = _canon_words(raw)
+    found = set(words)
+    both_hit = SIDES_BOTH.search(raw)
+    other_hit = SIDES_OTHER.search(raw)
+    # a note can mention both alternatives ("one side ... the other, or both
+    # sides ..."): the configuration is the one printed first
+    both = bool(both_hit) and not (other_hit and other_hit.start() < both_hit.start())
+    other = bool(other_hit) and not both
+    grounded = 'grounded' in found
+    live = 'live' in found
+    negated = bool(NEGATED_PARTS.search(raw))
+    # "no live or grounded parts on the other side" is the clear-side case, not
+    # the grounded-side one: the negation sits on the same words
+    clear_other = negated and (grounded or live)
+    nouns = set(word for word in found
+                if word not in GENERIC and len(word) > 3)
+    ranges = []
+    for match in RANGE_IN_TEXT.finditer(raw):
+        low, high = _number(match.group(1)), _number(match.group(2))
+        if low is not None and high is not None:
+            ranges.append((low, high))
+    if not ranges:
+        single = re.search(r'\b(?:over|above|not\s+over|up\s+to|under)\s+'
+                           r'(\d[\d,]*)\s*(?:volts?|v)\b', raw, re.IGNORECASE)
+        if single:
+            value = _number(single.group(1))
+            if value is not None:
+                ranges.append((0.0, value))
+    return {
+        'both_sides': both,
+        'other_sides': other,
+        'grounded': grounded,
+        'live': live,
+        'clear_other': clear_other,
+        'guarded': 'guarded' in found,
+        'operator': 'operator' in found,
+        'nouns': nouns,
+        'ranges': ranges,
+        'words': found,
+    }
+
+
+def _range_overlap(left, right):
+    for low_a, high_a in left:
+        for low_b, high_b in right:
+            if low_a <= high_b and high_a >= low_b:
+                return True
+    return False
+
+
+def compare_signatures(left_text, right_text):
+    """Do two descriptions pick out the same condition?
+
+    Returns (matched, basis, reason). ``basis`` is what the two were matched
+    on, in words a person can check and disagree with. When something both
+    sides state does not agree - the configuration, or the numbers - the answer
+    is no, and the reason names that part. Nothing is matched on silence: a
+    feature only one side states is reported as not stated, not as agreeing.
+    """
+    left = signature(left_text)
+    right = signature(right_text)
+    basis = []
+
+    def stated(sig, key):
+        return sig.get(key)
+
+    shapes = []
+    for sig in (left, right):
+        shapes.append('both' if sig['both_sides']
+                      else 'other' if sig['other_sides'] else u'')
+    if shapes[0] and shapes[1]:
+        if shapes[0] != shapes[1]:
+            return False, [], 'configuration_differs'
+        basis.append('both sides' if shapes[0] == 'both'
+                     else 'one side against the other')
+    if left['other_sides'] and right['other_sides']:
+        if left['clear_other'] != right['clear_other']:
+            return False, [], 'other_side_differs'
+        basis.append('nothing live or grounded opposite' if left['clear_other']
+                     else 'grounded parts opposite')
+    if left['guarded'] and right['guarded']:
+        basis.append('guarded or insulated')
+    if left['operator'] and right['operator']:
+        basis.append('operator between')
+    if left['ranges'] and right['ranges']:
+        if not _range_overlap(left['ranges'], right['ranges']):
+            return False, [], 'range_differs'
+        basis.append('the same voltage band')
+    shared = left['nouns'] & right['nouns']
+    if not shared:
+        return False, [], 'no_shared_nouns'
+    # the longest shared words are the specific ones (panelboard, grounded);
+    # the short ones are the words both sentences use anyway
+    telling = sorted(shared, key=lambda word: (-len(word), word))[:4]
+    basis.append('shares ' + ', '.join(sorted(telling)))
+    if len(shared) < 2 and not (left['ranges'] and right['ranges']):
+        return False, basis, 'only_one_shared_noun'
+    return True, basis, u''
+
+
 def _condition_for(clause_text, conditions):
     """Which condition the clause itself names, if it names one.
 
-    A condition is matched on the words of its own definition, never on its
-    letter: two codes can letter their conditions differently, and picking by
-    position is how a table cell ends up attached to the wrong requirement.
+    Matched on what the two descriptions say, never on the condition's letter:
+    two codes can letter their conditions differently, and picking by position
+    is how a table cell ends up attached to the wrong requirement. A clause
+    that describes the same situation in its own words still matches; a clause
+    that describes a different one does not.
     """
-    words_here = _words(clause_text)
-    if not words_here:
-        return None, 0.0
-    best = (None, 0.0)
-    for condition in conditions:
-        own = _words(condition['text'])
+    if not (clause_text or u'').strip():
+        return None, 0.0, [], 'clause_empty'
+    # when the table's conditions differ in the situation they describe, a
+    # clause that never says which situation it is in cannot be given one of
+    # their cells: nouns alone are not enough to choose a column
+    shapes = set()
+    for condition in conditions or []:
+        own = signature(condition.get('text') or u'')
+        shapes.add('both' if own['both_sides']
+                   else 'other' if own['other_sides'] else u'')
+    here = signature(clause_text)
+    states_shape = bool(here['both_sides'] or here['other_sides'])
+    if len(shapes) > 1 and not states_shape:
+        return None, 0.0, [], 'configuration_not_stated'
+    best = (None, 0.0, [], 'clause_names_no_condition')
+    for condition in conditions or []:
+        own = condition.get('text') or u''
         if not own:
             continue
-        shared = own & words_here
-        if len(shared) < 3:
+        matched, basis, reason = compare_signatures(clause_text, own)
+        if not matched:
+            if best[3] == 'clause_names_no_condition':
+                best = (None, 0.0, basis, reason)
             continue
-        share = float(len(shared)) / float(len(own))
-        # every word of the definition has to be there: a clause that says
-        # "exposed live parts" has not said "and grounded parts on the other
-        # side", and that difference is the whole point of the condition
-        if share < 1.0:
-            continue
-        if share > best[1]:
-            best = (condition['label'], share)
-    if best[1] < 1.0:
-        return None, best[1]
+        score = float(len(basis))
+        if score > best[1]:
+            best = (condition['label'], score, basis, u'')
     return best
-
-
 def lookup(table, clause_text):
     """What a citing clause's table says about that clause.
 
@@ -386,11 +578,12 @@ def lookup(table, clause_text):
         # the clause names no voltage: every row of the table is carried, and
         # said to come from the table rather than from the clause, so nothing
         # is read as a scope the clause never stated
-        label, share = _condition_for(clause_text,
-                                      table.get('conditions') or [])
+        label, share, basis, why = _condition_for(
+            clause_text, table.get('conditions') or [])
         return {'resolved': True, 'scope_from': 'table',
                 'reason': 'clause_states_no_voltage',
-                'condition': label, 'condition_share': round(share, 3),
+                'condition': label, 'condition_basis': basis,
+                'condition_reason': why, 'condition_share': round(share, 3),
                 'voltage': None,
                 'rows': table.get('rows') or [],
                 'conditions': table.get('conditions') or [],
@@ -407,11 +600,14 @@ def lookup(table, clause_text):
                 'conversions': table.get('conversions') or [],
                 'table_rows': table.get('rows') or [],
                 'conditions': table.get('conditions') or []}
-    label, share = _condition_for(clause_text, table.get('conditions') or [])
+    label, share, basis, why = _condition_for(clause_text,
+                                              table.get('conditions') or [])
     return {
         'resolved': True,
         'scope_from': 'clause',
         'condition': label,
+        'condition_basis': basis,
+        'condition_reason': why,
         'condition_share': round(share, 3),
         'reason': u'' if label else 'clause_names_no_condition',
         'voltage': [low, high],

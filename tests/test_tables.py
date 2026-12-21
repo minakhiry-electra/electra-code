@@ -213,4 +213,78 @@ if row is not None:
         equal('the facet count still matches the rows for ' + aspect['key'],
               aspect['rows'], len(members))
 
+section('the same condition in another code\'s words still matches')
+CONDITION_B = ('Exposed live parts on one side and grounded parts on the other '
+               'side.')
+paraphrase = ('The equipment stands with live conductors on one side and '
+              'earthed metal on the other side.')
+matched, basis, reason = tables.compare_signatures(paraphrase, CONDITION_B)
+check('a paraphrase of the same situation matches', matched, reason)
+check('and it says what it matched on', bool(basis), basis)
+check('the words it matched on are readable',
+      any('one side' in line or 'grounded' in line for line in basis), basis)
+clear_side = ('Live parts on one side and no live or grounded parts on the '
+              'other side.')
+check('the clear-side condition is not the same as the grounded-side one',
+      not tables.compare_signatures(clear_side, CONDITION_B)[0])
+both_sides = 'Live parts on both sides of the working space.'
+check('both sides is not one side',
+      not tables.compare_signatures(both_sides, CONDITION_B)[0])
+check('and the reason names the part that did not match',
+      tables.compare_signatures(both_sides, CONDITION_B)[2] ==
+      'configuration_differs',
+      tables.compare_signatures(both_sides, CONDITION_B)[2])
+
+section('a range that genuinely differs never matches')
+low_band = 'Live parts on one side and grounded parts on the other, 0-150 volts.'
+high_band = 'Live parts on one side and grounded parts on the other, 601-900 volts.'
+matched, basis, reason = tables.compare_signatures(low_band, high_band)
+equal('two different bands do not match', matched, False)
+equal('and the reason is the range', reason, 'range_differs')
+overlapping = 'Live parts on one side and grounded parts on the other, 100-200 volts.'
+check('bands that overlap do match',
+      tables.compare_signatures(low_band, overlapping)[0])
+
+section('a paraphrase picks the right column, and the lookup says why')
+paraphrased = tables.lookup(one, ('At 400 volts, where live parts stand on one '
+                                  'side and earthed metal on the other, the '
+                                  'distance shall not be less than indicated in '
+                                  'Table X-1.'))
+equal('the paraphrase resolves to a condition', paraphrased['condition'], 'b')
+check('and the lookup carries the basis', bool(paraphrased['condition_basis']),
+      paraphrased.get('condition_basis'))
+equal('the row its voltage falls in is the one carried',
+      [row['label'] for row in paraphrased['rows']], ['151-600'])
+no_band = tables.lookup(one, ('At 900 volts the distance shall not be less than '
+                              'indicated in Table X-1.'))
+equal('a voltage the table has no row for is not forced into a row',
+      no_band['resolved'], False)
+equal('and the reason says so', no_band['reason'], 'no_row_for_that_voltage')
+unstated = tables.lookup(one, ('The distance to live parts shall not be less '
+                               'than indicated in Table X-1.'))
+equal('a clause that never says the situation is given no column',
+      unstated['condition'], None)
+equal('and the reason names that', unstated['condition_reason'],
+      'configuration_not_stated')
+
+section('the values themselves reach an ordinary row')
+row_with_values = None
+for candidate in result['rows']:
+    for items in candidate['cells'].values():
+        for item in items:
+            if item.get('table_values'):
+                row_with_values = item
+                break
+        if row_with_values:
+            break
+    if row_with_values:
+        break
+check('a clause that cites a table carries its values', row_with_values is not None)
+if row_with_values is not None:
+    first = row_with_values['table_values'][0]
+    check('every value keeps the row it came from', bool(first['row']), first)
+    check('and the condition and the unit', bool(first['condition']) and
+          bool(first['unit']), first)
+    check('and the table it came from', bool(first['table']), first)
+
 finish('test_tables.py')

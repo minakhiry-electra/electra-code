@@ -248,6 +248,34 @@ def _lookups(snippet, tables_here, children=()):
     return found
 
 
+def _table_values(lookups, limit=12):
+    """The numbers a cited table states for this clause, as plain chips.
+
+    A row should show the values it was told to read from a table without
+    opening the table block; the block stays for the conditions, the notes and
+    the citations. Every value keeps the condition and the row it came from, so
+    a chip is never a bare number.
+    """
+    out = []
+    for lookup in lookups or []:
+        if not lookup.get('resolved'):
+            continue
+        for row in lookup.get('rows') or []:
+            for cell in row.get('cells') or []:
+                if lookup.get('condition') and cell.get('condition') != lookup['condition']:
+                    continue
+                out.append({'table': lookup.get('table') or u'',
+                            'row': row.get('label') or u'',
+                            'condition': cell.get('condition') or u'',
+                            'value': cell.get('raw') or u'',
+                            'unit': cell.get('unit') or u'',
+                            'footnote': cell.get('footnote') or u'',
+                            'citation': lookup.get('citation') or u''})
+                if len(out) >= limit:
+                    return out
+    return out
+
+
 def _item(row, saved, tables=None, children=()):
     snippet = row.get('body') or row.get('page_text') or u''
     snippet = re.sub(r'\s+', u' ', snippet).strip()
@@ -277,6 +305,7 @@ def _item(row, saved, tables=None, children=()):
         'pdf_index': row.get('pdf_index'),
         'printed_label': row.get('printed_label') or u'',
         'values': values,
+        'table_values': _table_values(lookups),
         'tables': lookups,
         'saved': row['clause_id'] in saved,
     }
@@ -667,30 +696,27 @@ def _row(area_key, topic_index, members, doc_ids, per_side, saved,
 
 
 def _condition_map(left_conditions, right_conditions):
-    """Pair two codes' table conditions by what their definitions say.
+    """Pair two codes' table conditions by what they describe.
 
     Letters are not evidence: one code's Condition A can be another's (c). The
-    pairing is made on the words of the definition itself, and a pair that is
-    not clearly the same condition is left out rather than forced.
+    pairing is made on the configuration each describes, the numbers it states
+    and the nouns it uses, so the same situation written in two codes' own
+    words pairs up, and two different situations never do. A pair is returned
+    with the words it was matched on, so the screen can show why.
     """
     pairs = []
     for left in left_conditions or []:
-        own = tables.condition_words(left.get('text'))
-        if not own:
-            continue
-        best = (None, 0.0)
+        best = (None, None, 0)
         for right in right_conditions or []:
-            theirs = tables.condition_words(right.get('text'))
-            if not theirs:
+            matched, basis, _reason = tables.compare_signatures(
+                left.get('text'), right.get('text'))
+            if not matched:
                 continue
-            shared = own & theirs
-            if len(shared) < 3:
-                continue
-            share = float(len(shared)) / float(len(own | theirs))
-            if share > best[1]:
-                best = (right.get('label'), share)
-        if best[0] and best[1] >= 0.6:
-            pairs.append((left.get('label'), best[0]))
+            if len(basis) > best[2]:
+                best = (left.get('label'), right.get('label'), len(basis))
+                best_basis = basis
+        if best[0]:
+            pairs.append((best[0], best[1], best_basis))
     return pairs
 
 
@@ -728,7 +754,7 @@ def _compare_tables(left, right, left_id, right_id):
     stated = bool(left.get('condition')) and bool(right.get('condition'))
     findings = []
     for label in sorted(set(left_rows) & set(right_rows)):
-        for left_label, right_label in pairs:
+        for left_label, right_label, basis in pairs:
             left_cells = [cell for cell in left_rows[label]['cells']
                           if cell['condition'] == left_label]
             right_cells = [cell for cell in right_rows[label]['cells']
@@ -738,7 +764,7 @@ def _compare_tables(left, right, left_id, right_id):
             # compare in a unit both codes printed when there is one: 3 ft and
             # 3.0 ft are the same requirement, while 3 ft and 0.9 m differ by
             # rounding and would read as a disagreement that is not there
-            agree, basis = _cell_agreement(left_cells, right_cells)
+            agree, unit_basis = _cell_agreement(left_cells, right_cells)
             if agree is None:
                 continue
             findings.append({
@@ -762,7 +788,8 @@ def _compare_tables(left, right, left_id, right_id):
                                                         for cell in right_cells
                                                         if cell['footnote']))},
                 'agree': agree,
-                'unit': basis,
+                'unit': unit_basis,
+                'matched_on': basis,
                 'conditions_stated': stated,
                 'documents': [left_id, right_id],
             })
